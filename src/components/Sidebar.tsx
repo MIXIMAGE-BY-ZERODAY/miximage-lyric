@@ -1,0 +1,540 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Columns,
+  Copy,
+  Download,
+  Eye,
+  Lock,
+  RotateCcw,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
+import { ASPECT_RATIOS, RatioId } from '../data/ratios';
+import {
+  LOCKED_BRAND_HEADER,
+  QUICK_SECTION_TAGS,
+  SUNO_STYLE_PRESETS,
+} from '../data/sunoPresets';
+import {
+  PosterTemplate,
+  TEMPLATE_CATEGORIES,
+  TemplateCategory,
+  TEMPLATES,
+} from '../data/templates';
+import { ColumnMode, StyleDisplayMode } from './PosterCanvas';
+
+interface SidebarProps {
+  songTitle: string;
+  onSongTitleChange: (v: string) => void;
+  docDate: string;
+  onDocDateChange: (v: string) => void;
+  sunoStyle: string;
+  onSunoStyleChange: (v: string) => void;
+  lyrics: string;
+  onLyricsChange: (v: string) => void;
+  ratioId: RatioId;
+  onRatioChange: (r: RatioId) => void;
+  templateId: string;
+  onTemplateChange: (id: string) => void;
+  columnMode: ColumnMode;
+  onColumnModeChange: (m: ColumnMode) => void;
+  styleDisplayMode: StyleDisplayMode;
+  onStyleDisplayModeChange: (m: StyleDisplayMode) => void;
+  autoFit: boolean;
+  onAutoFitChange: (v: boolean) => void;
+  manualFontScale: number;
+  onManualFontScaleChange: (v: number) => void;
+  onExport: (format: 'png' | 'jpg') => void;
+  exportingFormat: 'png' | 'jpg' | null;
+  onOpenFullscreen: () => void;
+  onResetDefault: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  songTitle,
+  onSongTitleChange,
+  docDate,
+  onDocDateChange,
+  sunoStyle,
+  onSunoStyleChange,
+  lyrics,
+  onLyricsChange,
+  ratioId,
+  onRatioChange,
+  templateId,
+  onTemplateChange,
+  columnMode,
+  onColumnModeChange,
+  styleDisplayMode,
+  onStyleDisplayModeChange,
+  autoFit,
+  onAutoFitChange,
+  manualFontScale,
+  onManualFontScaleChange,
+  onExport,
+  exportingFormat,
+  onOpenFullscreen,
+  onResetDefault,
+  onNotify,
+}) => {
+  const [category, setCategory] = useState<TemplateCategory>('all');
+  const [copiedField, setCopiedField] = useState<'style' | 'lyrics' | null>(
+    null,
+  );
+  const lyricsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const activeRatio = useMemo(
+    () => ASPECT_RATIOS.find((r) => r.id === ratioId) ?? ASPECT_RATIOS[0],
+    [ratioId],
+  );
+
+  const filteredTemplates = useMemo(() => {
+    if (category === 'all') return TEMPLATES;
+    return TEMPLATES.filter((t) => t.category === category);
+  }, [category]);
+
+  const handleCopy = async (field: 'style' | 'lyrics', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      onNotify(
+        field === 'style'
+          ? 'คัดลอก Suno Style แล้ว พร้อมวางใน Suno!'
+          : 'คัดลอกเนื้อเพลง (พร้อมหัวข้อ []) แล้ว!',
+      );
+      window.setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      onNotify('ไม่สามารถคัดลอกได้ กรุณาเลือกข้อความแล้วกด Ctrl+C');
+    }
+  };
+
+  const insertSectionTag = (tag: string) => {
+    const el = lyricsTextareaRef.current;
+    if (!el) {
+      onLyricsChange(`${lyrics.trimEnd()}\n\n${tag}\n`);
+      return;
+    }
+    const start = el.selectionStart ?? lyrics.length;
+    const end = el.selectionEnd ?? lyrics.length;
+    const before = lyrics.slice(0, start);
+    const after = lyrics.slice(end);
+    const needsLeadingNewline = before.length > 0 && !before.endsWith('\n');
+    const insertion = `${needsLeadingNewline ? '\n\n' : ''}${tag}\n`;
+    const nextValue = `${before}${insertion}${after}`;
+    onLyricsChange(nextValue);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + insertion.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  return (
+    <aside className="sidebar">
+      {/* TOP STUDIO HEADER */}
+      <div className="sb-header">
+        <div className="sb-title-row">
+          <div>
+            <div className="sb-logo">
+              <Sparkles size={16} className="sb-logo-icon" />
+              <span>LYRIC DOC STUDIO</span>
+              <span className="sb-ver">v2.0</span>
+            </div>
+            <div className="sb-locked-brand" title="ล็อคหัวกระดาษถาวรตามคำสั่ง">
+              <Lock size={11} />
+              <span>{LOCKED_BRAND_HEADER}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="sb-icon-btn"
+            onClick={onResetDefault}
+            title="รีเซ็ตตัวอย่างเริ่มต้น"
+          >
+            <RotateCcw size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* SCROLLABLE FORM AREA */}
+      <div className="sb-scroll">
+        {/* 1. ASPECT RATIO SELECTOR */}
+        <div className="sb-group">
+          <div className="sb-label-row">
+            <label className="sb-label">สัดส่วนเอกสาร (Aspect Ratio)</label>
+            <span className="sb-hint-pill">
+              {activeRatio.exportWidth}×{activeRatio.exportHeight} px
+            </span>
+          </div>
+          <div className="ratio-grid">
+            {ASPECT_RATIOS.map((r) => {
+              const isActive = r.id === ratioId;
+              const boxW =
+                r.id === '16:9'
+                  ? 26
+                  : r.id === '5:4'
+                    ? 22
+                    : r.id === '4:5'
+                      ? 16
+                      : 12;
+              const boxH =
+                r.id === '16:9'
+                  ? 15
+                  : r.id === '5:4'
+                    ? 18
+                    : r.id === '4:5'
+                      ? 20
+                      : 21;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`ratio-btn ${isActive ? 'active' : ''}`}
+                  onClick={() => onRatioChange(r.id)}
+                >
+                  <span
+                    className="ratio-icon"
+                    style={{ width: boxW, height: boxH }}
+                  />
+                  <span className="ratio-name">{r.label}</span>
+                  <span className="ratio-sub">{r.subtitle}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. SONG TITLE & DATE */}
+        <div className="sb-title-date-grid">
+          <div className="sb-group">
+            <label className="sb-label" htmlFor="songTitleInput">
+              ชื่อเพลง (Song Title)
+            </label>
+            <input
+              id="songTitleInput"
+              type="text"
+              className="sb-input"
+              value={songTitle}
+              onChange={(e) => onSongTitleChange(e.target.value)}
+              placeholder="เช่น DIGITAL REVOLUTION"
+            />
+          </div>
+
+          <div className="sb-group">
+            <label className="sb-label" htmlFor="docDateInput">
+              วันที่ (Date)
+            </label>
+            <input
+              id="docDateInput"
+              type="date"
+              className="sb-input sb-date-input"
+              value={docDate}
+              onChange={(e) => onDocDateChange(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* 3. SUNO STYLE PROMPT (NO BPM / NO GENRE) */}
+        <div className="sb-group">
+          <div className="sb-label-row">
+            <label className="sb-label" htmlFor="sunoStyleInput">
+              <Wand2 size={13} style={{ display: 'inline', marginRight: 5 }} />
+              Suno Style Prompt (สไตล์เพลงสำหรับ Suno)
+            </label>
+            <div className="sb-inline-tools">
+              <span className="sb-char-count">{sunoStyle.length} chars</span>
+              <button
+                type="button"
+                className="sb-mini-btn"
+                onClick={() => handleCopy('style', sunoStyle)}
+              >
+                {copiedField === 'style' ? (
+                  <Check size={12} />
+                ) : (
+                  <Copy size={12} />
+                )}
+                <span>คัดลอก</span>
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            id="sunoStyleInput"
+            className="sb-textarea sb-textarea-sm"
+            rows={3}
+            value={sunoStyle}
+            onChange={(e) => onSunoStyleChange(e.target.value)}
+            placeholder="ใส่ Style Prompt ที่ใช้กับ Suno คั่นด้วยเครื่องหมายจุลภาค (,) เช่น dark cyberpunk trap, heavy 808s, Thai male rap..."
+          />
+
+          <div className="sb-subrow">
+            <div className="suno-presets">
+              {SUNO_STYLE_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="preset-chip"
+                  onClick={() => onSunoStyleChange(preset.prompt)}
+                  title={preset.prompt}
+                >
+                  + {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sb-segment-row">
+            <span className="sb-micro-label">แสดงผล Style บนเอกสาร:</span>
+            <div className="sb-segment">
+              <button
+                type="button"
+                className={styleDisplayMode === 'chips' ? 'active' : ''}
+                onClick={() => onStyleDisplayModeChange('chips')}
+              >
+                แท็ก Chips
+              </button>
+              <button
+                type="button"
+                className={styleDisplayMode === 'bar' ? 'active' : ''}
+                onClick={() => onStyleDisplayModeChange('bar')}
+              >
+                แถบ Prompt
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 4. LYRICS EDITOR (LOCKED [] SECTION HEADERS) */}
+        <div className="sb-group">
+          <div className="sb-label-row">
+            <label className="sb-label" htmlFor="lyricsInput">
+              เนื้อเพลง (ล็อค <code>[...]</code> เป็นหัวข้อท่อน)
+            </label>
+            <button
+              type="button"
+              className="sb-mini-btn"
+              onClick={() => handleCopy('lyrics', lyrics)}
+            >
+              {copiedField === 'lyrics' ? (
+                <Check size={12} />
+              ) : (
+                <Copy size={12} />
+              )}
+              <span>คัดลอกเนื้อ</span>
+            </button>
+          </div>
+
+          <div className="section-tag-bar">
+            {QUICK_SECTION_TAGS.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="tag-insert-btn"
+                onClick={() => insertSectionTag(tag)}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+
+          <textarea
+            ref={lyricsTextareaRef}
+            id="lyricsInput"
+            className="sb-textarea sb-textarea-lg"
+            rows={10}
+            value={lyrics}
+            onChange={(e) => onLyricsChange(e.target.value)}
+            placeholder="[Verse 1]&#10;พิมพ์เนื้อเพลงที่นี่...&#10;ใช้ *คำ* เน้นสี 1 หรือ **คำ** เน้นสี 2"
+          />
+
+          <div className="sb-syntax-help">
+            <span>
+              <code>[ชื่อท่อน]</code> ล็อคเป็นหัวข้อการ์ด
+            </span>
+            <span>
+              <code>*คำ*</code> เน้นสีหลัก
+            </span>
+            <span>
+              <code>**คำ**</code> เน้นสีรอง
+            </span>
+          </div>
+        </div>
+
+        {/* 5. 20 TEMPLATES GALLERY */}
+        <div className="sb-group">
+          <div className="sb-label-row">
+            <label className="sb-label">เทมเพลตดีไซน์ (20 แบบ)</label>
+            <span className="sb-hint-pill">
+              #{TEMPLATES.find((t) => t.id === templateId)?.number}{' '}
+              {TEMPLATES.find((t) => t.id === templateId)?.name}
+            </span>
+          </div>
+
+          <div className="cat-tabs">
+            {TEMPLATE_CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`cat-tab ${category === c.id ? 'active' : ''}`}
+                onClick={() => setCategory(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="template-grid">
+            {filteredTemplates.map((tpl: PosterTemplate) => {
+              const isActive = tpl.id === templateId;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className={`tpl-card ${isActive ? 'active' : ''}`}
+                  onClick={() => onTemplateChange(tpl.id)}
+                  style={{
+                    background: `linear-gradient(135deg, ${tpl.colors.bg} 0%, ${tpl.colors.bgSecondary} 100%)`,
+                    borderColor: isActive
+                      ? tpl.colors.accent1
+                      : tpl.colors.cardBorder,
+                  }}
+                >
+                  <div className="tpl-top">
+                    <span
+                      className="tpl-num"
+                      style={{ color: tpl.colors.accent1 }}
+                    >
+                      {tpl.number}
+                    </span>
+                    <div className="tpl-dots">
+                      <span style={{ background: tpl.colors.accent1 }} />
+                      <span style={{ background: tpl.colors.accent2 }} />
+                      <span style={{ background: tpl.colors.accent3 }} />
+                    </div>
+                  </div>
+                  <div
+                    className="tpl-name"
+                    style={{
+                      color: tpl.colors.title,
+                      fontFamily: tpl.fonts.title,
+                    }}
+                  >
+                    {tpl.name}
+                  </div>
+                  <div
+                    className="tpl-thai"
+                    style={{ color: tpl.colors.muted }}
+                  >
+                    {tpl.thaiTag}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 6. LAYOUT & AUTO-FIT CONTROLS */}
+        <div className="sb-group">
+          <div className="sb-label-row">
+            <label className="sb-label">
+              <Columns size={13} style={{ display: 'inline', marginRight: 5 }} />
+              จัดคอลัมน์ &amp; ขนาดตัวอักษร
+            </label>
+          </div>
+
+          <div className="layout-controls">
+            <div className="sb-segment">
+              {(['auto', 1, 2, 3] as ColumnMode[]).map((m) => (
+                <button
+                  key={String(m)}
+                  type="button"
+                  className={columnMode === m ? 'active' : ''}
+                  onClick={() => onColumnModeChange(m)}
+                >
+                  {m === 'auto' ? 'Auto' : `${m} คอลัมน์`}
+                </button>
+              ))}
+            </div>
+
+            <div className="scale-row">
+              <label className="autofit-check">
+                <input
+                  type="checkbox"
+                  checked={autoFit}
+                  onChange={(e) => onAutoFitChange(e.target.checked)}
+                />
+                <span>Auto-Fit พอดีกรอบ</span>
+              </label>
+
+              <div className="slider-wrap">
+                <input
+                  type="range"
+                  min={0.7}
+                  max={1.25}
+                  step={0.02}
+                  value={manualFontScale}
+                  onChange={(e) =>
+                    onManualFontScaleChange(parseFloat(e.target.value))
+                  }
+                />
+                <span className="scale-val">
+                  {Math.round(manualFontScale * 100)}%
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* STICKY EXPORT FOOTER */}
+      <div className="sb-footer">
+        <button
+          type="button"
+          className="btn-preview-full"
+          onClick={onOpenFullscreen}
+        >
+          <Eye size={15} />
+          <span>ดูตัวอย่างเต็มจอ</span>
+        </button>
+
+        <div className="export-btn-row">
+          <button
+            type="button"
+            className="btn-export btn-png"
+            disabled={exportingFormat !== null}
+            onClick={() => onExport('png')}
+          >
+            <Download size={15} />
+            <span>
+              {exportingFormat === 'png'
+                ? 'กำลังสร้าง PNG...'
+                : `PNG (${activeRatio.label})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-export btn-jpg"
+            disabled={exportingFormat !== null}
+            onClick={() => onExport('jpg')}
+          >
+            <Download size={15} />
+            <span>
+              {exportingFormat === 'jpg'
+                ? 'กำลังสร้าง JPG...'
+                : `JPG (${activeRatio.label})`}
+            </span>
+          </button>
+        </div>
+
+        <div className="export-meta-line">
+          ส่งออกความละเอียดสูง {activeRatio.exportWidth}×
+          {activeRatio.exportHeight} px · คมชัดไม่ตัดสระไทย
+        </div>
+      </div>
+    </aside>
+  );
+};
