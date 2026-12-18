@@ -1561,3 +1561,551 @@ body,
     min-height: 540px;
   }
 }
+
+/* ==========================================================================
+   v2.5 UPGRADE — 8 DISTINCT LAYOUT ARCHETYPES, 4 NEW PATTERNS & UX POLISH
+   ========================================================================== */
+
+/* Sidebar Polish */
+.sb-syntax-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tpl-layout-tag {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  opacity: 0.85;
+}
+.tpl-bottom {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sb-overflow-warn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+/* Line Numbers Gutter */
+.lyric-line {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: calc(8px * var(--fit-scale, 1));
+  width: 100%;
+}
+.lyric-ln {
+  font-family: var(--p-font-mono);
+  font-size: calc(var(--p-base-size) * 0.72 * var(--fit-scale, 1));
+  color: var(--p-muted);
+  opacity: 0.65;
+  min-width: calc(22px * var(--fit-scale, 1));
+  text-align: right;
+  user-select: none;
+  flex-shrink: 0;
+}
+.lyric-text {
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* Explicit Align Controls */
+.poster-sheet.align-left .poster-section,
+.poster-sheet.align-left .poster-sec-body {
+  align-items: flex-start;
+  text-align: left;
+}
+.poster-sheet.align-left .poster-sec-head {
+  justify-content: flex-start;
+}
+.poster-sheet.align-left .lyric-line {
+  justify-content: flex-start;
+}
+.poster-sheet.align-center .poster-section,
+.poster-sheet.align-center .poster-sec-body {
+  align-items: center;
+  text-align: center;
+}
+.poster-sheet.align-center .poster-sec-head {
+  justify-content: center;
+}
+.poster-sheet.align-center .lyric-line {
+  justify-content: center;
+}
+
+/* -------- LAYOUT 1: HUD (Cyber / Synthwave / Holo) -------- */
+.layout-hud .poster-header { text-align: left; }
+.hud-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--p-a1);
+  padding: 4px 10px;
+  border: 1px solid var(--p-a1);
+  border-radius: 3px;
+  background: var(--p-header-bg);
+}
+.hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--p-a1);
+  box-shadow: 0 0 8px var(--p-a1);
+}
+.hud-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.hud-index {
+  font-family: var(--p-font-mono);
+  font-size: calc(var(--p-title-size) * 0.56);
+  font-weight: 700;
+  color: var(--p-a3);
+  border-right: 2px solid var(--p-a1);
+  padding-right: 12px;
+  line-height: 1;
+}
+.layout-hud .poster-suno-wrap { justify-content: flex-start; }
+.layout-hud .poster-suno-chips { justify-content: flex-start; max-width: 100%; }
+.layout-hud .poster-section {
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  border-left: 3px solid var(--p-a3);
+}
+.layout-hud .poster-section.is-chorus { border-left-color: var(--p-a1); }
+.layout-hud .poster-sec-head {
+  border-bottom: 1px solid var(--p-card-border);
+}
+
+/* -------- LAYOUT 2: TERMINAL / SPEC (Zero-Day / Industrial / Blueprint / Slate) -------- */
+.layout-terminal .poster-header {
+  text-align: left;
+  border: 1px solid var(--p-card-border);
+  background: var(--p-card-bg);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.term-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--p-header-bg);
+  border-bottom: 1px solid var(--p-card-border);
+}
+.term-dots { display: flex; gap: 6px; }
+.term-dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--p-a1);
+  opacity: 0.72;
+}
+.term-dots span:nth-child(2) { background: var(--p-a2); }
+.term-dots span:nth-child(3) { background: var(--p-a3); }
+.term-path {
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--p-muted);
+}
+.term-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px 8px;
+}
+.term-main .poster-brand-logo { height: 42px; }
+.term-title-block { flex: 1; text-align: right; min-width: 0; }
+.term-eyebrow {
+  display: block;
+  font-family: var(--p-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--p-a2);
+}
+.layout-terminal .poster-title { margin: 2px 0 0; }
+.layout-terminal .poster-suno-wrap {
+  justify-content: flex-start;
+  padding: 8px 14px 12px;
+  margin-bottom: 0;
+  border-top: 1px dashed var(--p-card-border);
+}
+.layout-terminal .poster-suno-chips { justify-content: flex-start; max-width: 100%; }
+.layout-terminal .poster-section {
+  border-left: 3px solid var(--p-a1);
+  border-radius: 2px;
+}
+.layout-terminal .poster-sec-head {
+  background: var(--p-header-bg);
+  margin: calc(-13px * var(--fit-scale, 1)) calc(-16px * var(--fit-scale, 1)) 0;
+  width: calc(100% + 32px * var(--fit-scale, 1));
+  padding: calc(5px * var(--fit-scale, 1)) calc(12px * var(--fit-scale, 1));
+  border-bottom: 1px solid var(--p-card-border);
+}
+
+/* -------- LAYOUT 3: EDITORIAL / SWISS (Minimal Swiss / Sakura Mist) -------- */
+.layout-editorial .poster-header {
+  text-align: left;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--p-text);
+}
+.ed-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.ed-issue {
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--p-muted);
+}
+.ed-title-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.ed-bar {
+  width: 8px;
+  flex-shrink: 0;
+  background: var(--p-a1);
+}
+.ed-title-col { min-width: 0; }
+.ed-kicker {
+  display: block;
+  font-family: var(--p-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--p-a1);
+  font-weight: 700;
+}
+.layout-editorial .poster-title { margin: 2px 0 0; }
+.layout-editorial .poster-suno-wrap { justify-content: flex-start; margin-bottom: 0; }
+.layout-editorial .poster-suno-chips { justify-content: flex-start; max-width: 100%; }
+.layout-editorial .poster-section {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 2px solid var(--p-card-border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: calc(10px * var(--fit-scale, 1)) 0 !important;
+}
+.layout-editorial .poster-section.is-chorus,
+.layout-editorial .poster-section.is-final {
+  border-top: 3px solid var(--p-a1) !important;
+}
+.layout-editorial .poster-sec-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.layout-editorial .poster-sec-badge {
+  border: 0 !important;
+  background: transparent !important;
+  padding-left: 0;
+  font-size: calc(12.5px * var(--fit-scale, 1));
+  letter-spacing: 0.14em;
+}
+
+/* -------- LAYOUT 4: LINER / VINYL (Vintage Ink / Vinyl Liner / Acoustic Kraft) -------- */
+.layout-liner .poster-header { text-align: center; }
+.liner-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--p-muted);
+  border-bottom: 1px solid var(--p-card-border);
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+.liner-glyph { color: var(--p-a1); font-size: 16px; }
+.liner-brand-center {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+.liner-brand-center .poster-brand-logo { height: 40px; }
+.liner-double-rule {
+  height: 5px;
+  border-top: 2px solid var(--p-a1);
+  border-bottom: 1px solid var(--p-card-border);
+  margin-top: 8px;
+}
+.layout-liner .poster-section {
+  border-style: double;
+  border-width: 3px;
+  box-shadow: none;
+}
+.layout-liner .poster-sec-badge {
+  background: transparent !important;
+  border: 0 !important;
+  font-style: italic;
+  letter-spacing: 0.1em;
+}
+
+/* -------- LAYOUT 5: POSTER / ZINE (Hellfire / Brutalist / Pop Candy / Acid Rave) -------- */
+.layout-poster .poster-header { text-align: left; }
+.zine-stamp {
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border: 2px solid var(--p-a1);
+  color: var(--p-a1);
+  transform: rotate(-1.5deg);
+}
+.zine-banner {
+  background: var(--p-header-bg);
+  border: 2.5px solid var(--p-card-border);
+  box-shadow: 6px 6px 0 var(--p-a2);
+  padding: 10px 18px;
+  margin: 6px 0 12px;
+}
+.layout-poster .poster-title {
+  margin: 0;
+  line-height: 1.08;
+  text-shadow: none !important;
+}
+.layout-poster .poster-suno-wrap { justify-content: flex-start; margin-bottom: 6px; }
+.layout-poster .poster-suno-chips { justify-content: flex-start; max-width: 100%; }
+.layout-poster .poster-section {
+  border-width: 2px;
+  box-shadow: 5px 5px 0 var(--p-card-border);
+}
+.layout-poster .poster-sec-badge {
+  transform: rotate(-1deg);
+  border-width: 1.5px;
+  font-weight: 800;
+}
+
+/* -------- LAYOUT 6: LUXURY (Blood Moon / Midnight R&B / Golden Siam) -------- */
+.lux-ornament-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 6px 0;
+}
+.lux-ornament-top span {
+  width: 90px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--p-a1), transparent);
+}
+.lux-ornament-top i {
+  font-style: normal;
+  color: var(--p-a1);
+  font-size: 14px;
+}
+.layout-luxury .poster-section {
+  border-top: 2px solid var(--p-a1);
+  border-bottom: 1px solid var(--p-a1);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+}
+
+/* -------- LAYOUT 7: CASSETTE / TAPE (Dream Night / Lo-Fi Cassette / Island Vibes) -------- */
+.tape-pill-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  border-radius: 99px;
+  background: var(--p-card-bg);
+  border: 1px solid var(--p-card-border);
+  margin-bottom: 12px;
+}
+.tape-pill-bar .poster-brand-logo { height: 34px; }
+.tape-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--p-a1);
+}
+.tape-reel {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px dashed var(--p-a1);
+}
+.layout-cassette .poster-section {
+  border-radius: 18px;
+  border-width: 1px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+}
+.layout-cassette .poster-sec-badge {
+  border-radius: 99px;
+  padding-inline: 10px;
+}
+
+/* -------- LAYOUT 8: METAL (Matte Silver Engraved / Obsidian Steel) -------- */
+.layout-metal .poster-frame-overlay {
+  margin: 12px;
+  border: 1px solid var(--p-card-border);
+  border-radius: 14px;
+  background-image:
+    radial-gradient(circle at 12px 12px, #85909e 0, #525b68 2.6px, #f1f5f9 3.8px, transparent 4.4px),
+    radial-gradient(circle at calc(100% - 12px) 12px, #85909e 0, #525b68 2.6px, #f1f5f9 3.8px, transparent 4.4px),
+    radial-gradient(circle at 12px calc(100% - 12px), #85909e 0, #525b68 2.6px, #f1f5f9 3.8px, transparent 4.4px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), #85909e 0, #525b68 2.6px, #f1f5f9 3.8px, transparent 4.4px);
+}
+.layout-metal.theme-light .poster-brand-logo {
+  mix-blend-mode: multiply;
+  filter: contrast(1.06);
+}
+.metal-plaque-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 0 6px;
+}
+.metal-spec-id {
+  font-family: var(--p-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--p-muted);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--p-card-border);
+  background: var(--p-header-bg);
+}
+.metal-engraved-well {
+  padding: 14px 20px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--p-card-border);
+  background: var(--p-card-bg);
+  text-align: left;
+  box-shadow:
+    inset 2px 2px 6px rgba(0, 0, 0, 0.14),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.32);
+}
+.layout-metal .poster-title { margin: 0 0 8px; }
+.layout-metal .poster-suno-wrap { justify-content: flex-start; margin-bottom: 0; }
+.layout-metal .poster-suno-chips { justify-content: flex-start; max-width: 100%; }
+.layout-metal .poster-section {
+  border: 1px solid var(--p-card-border);
+  border-radius: var(--p-radius);
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+.layout-metal.theme-light .poster-section {
+  box-shadow:
+    0 6px 16px rgba(15, 22, 34, 0.12),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1.5px 0 rgba(15, 22, 34, 0.14);
+}
+.layout-metal .poster-sec-badge {
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+/* ==================== 4 NEW BACKGROUND PATTERNS ==================== */
+
+/* 21. Brushed Matte Silver */
+.pattern-brushed-silver .poster-deco {
+  background-image:
+    radial-gradient(ellipse at 20% 0%, rgba(255, 255, 255, 0.65), transparent 60%),
+    radial-gradient(ellipse at 90% 100%, rgba(100, 116, 139, 0.28), transparent 60%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(15, 22, 34, 0.03) 1px,
+      rgba(15, 22, 34, 0.03) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    linear-gradient(160deg, #e4e9ef 0%, #cbd3de 52%, #b5bfcc 100%);
+}
+
+/* 22. Obsidian Brushed Steel */
+.pattern-obsidian-steel .poster-deco {
+  background-image:
+    radial-gradient(ellipse at 18% 0%, rgba(148, 163, 184, 0.22), transparent 58%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 1px,
+      rgba(0, 0, 0, 0.12) 1px,
+      rgba(0, 0, 0, 0.12) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    linear-gradient(160deg, #1d222b 0%, #12161c 55%, #0b0e12 100%);
+}
+
+/* 23. Acoustic Kraft Fiber */
+.pattern-kraft-fiber .poster-deco {
+  background-image:
+    radial-gradient(circle at 50% 50%, transparent 50%, rgba(75, 46, 20, 0.2) 100%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(92, 61, 36, 0.04) 0px,
+      rgba(92, 61, 36, 0.04) 1px,
+      transparent 1px,
+      transparent 22px
+    ),
+    linear-gradient(160deg, #e6d8c3 0%, #d6c3a5 100%);
+}
+.pattern-kraft-fiber .poster-frame-overlay {
+  margin: 14px;
+  border: 2px dashed rgba(92, 61, 36, 0.42);
+}
+
+/* 24. Cinema Slate Clapboard */
+.pattern-cinema-slate .poster-deco {
+  background-image:
+    linear-gradient(180deg, rgba(234, 179, 8, 0.08) 0%, transparent 32%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 14px,
+      transparent 14px,
+      transparent 28px
+    );
+}
+.pattern-cinema-slate .poster-frame-overlay {
+  border-top: 14px solid transparent;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      #111214 0px,
+      #111214 18px,
+      #eab308 18px,
+      #eab308 36px
+    ) top / 100% 10px no-repeat;
+}

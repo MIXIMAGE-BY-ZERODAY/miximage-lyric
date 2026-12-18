@@ -17,6 +17,7 @@ import {
 
 export type ColumnMode = 'auto' | 1 | 2 | 3;
 export type StyleDisplayMode = 'chips' | 'bar';
+export type AlignMode = 'auto' | 'left' | 'center';
 
 export interface PosterCanvasProps {
   songTitle: string;
@@ -27,51 +28,52 @@ export interface PosterCanvasProps {
   ratio: AspectRatioConfig;
   columnMode: ColumnMode;
   styleDisplayMode: StyleDisplayMode;
+  alignMode: AlignMode;
+  showLineNumbers: boolean;
   autoFit: boolean;
   manualFontScale: number;
   posterRef?: React.RefObject<HTMLDivElement | null>;
+  onOverflowChange?: (overflowing: boolean) => void;
 }
 
 function getBadgeAccent(
   badgeType: SectionBadgeType,
   template: PosterTemplate,
 ): { color: string; bg: string; border: string } {
-  const { accent1, accent2, accent3, isLight } = {
-    ...template.colors,
-    isLight: template.isLight,
-  };
+  const { accent1, accent2, accent3 } = template.colors;
+  const isLight = template.isLight;
   switch (badgeType) {
     case 'chorus':
       return {
         color: accent1,
-        bg: isLight ? `${accent1}14` : `${accent1}1f`,
-        border: `${accent1}75`,
+        bg: isLight ? `${accent1}14` : `${accent1}22`,
+        border: `${accent1}80`,
       };
     case 'pre':
       return {
         color: accent2,
-        bg: isLight ? `${accent2}14` : `${accent2}1c`,
-        border: `${accent2}66`,
+        bg: isLight ? `${accent2}14` : `${accent2}1e`,
+        border: `${accent2}70`,
       };
     case 'bridge':
     case 'drop':
       return {
         color: accent3,
-        bg: isLight ? `${accent3}14` : `${accent3}1c`,
-        border: `${accent3}66`,
+        bg: isLight ? `${accent3}14` : `${accent3}1e`,
+        border: `${accent3}70`,
       };
     case 'final':
       return {
         color: accent1,
-        bg: isLight ? `${accent1}18` : `${accent1}28`,
+        bg: isLight ? `${accent1}1a` : `${accent1}2c`,
         border: accent1,
       };
     case 'intro':
     case 'solo':
       return {
         color: accent2,
-        bg: isLight ? `${accent2}12` : `${accent2}18`,
-        border: `${accent2}55`,
+        bg: isLight ? `${accent2}12` : `${accent2}1a`,
+        border: `${accent2}60`,
       };
     default:
       return {
@@ -110,6 +112,16 @@ function renderSpans(spans: TextSpan[] | undefined) {
   });
 }
 
+function getApproxCharsPerLine(ratioId: AspectRatioConfig['id'], cols: 1 | 2 | 3): number {
+  const table: Record<AspectRatioConfig['id'], Record<1 | 2 | 3, number>> = {
+    '4:5': { 1: 60, 2: 32, 3: 22 },
+    '5:4': { 1: 78, 2: 40, 3: 27 },
+    '9:16': { 1: 50, 2: 26, 3: 18 },
+    '16:9': { 1: 102, 2: 52, 3: 34 },
+  };
+  return table[ratioId][cols];
+}
+
 export const PosterCanvas: React.FC<PosterCanvasProps> = ({
   songTitle,
   docDate,
@@ -119,9 +131,12 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
   ratio,
   columnMode,
   styleDisplayMode,
+  alignMode,
+  showLineNumbers,
   autoFit,
   manualFontScale,
   posterRef,
+  onOverflowChange,
 }) => {
   const boardContainerRef = useRef<HTMLDivElement | null>(null);
   const boardInnerRef = useRef<HTMLDivElement | null>(null);
@@ -151,39 +166,92 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
     return sections.length >= 2 ? 2 : 1;
   }, [columnMode, ratio.id, sections.length, totalLineWeight]);
 
-  const columns: LyricSection[][] = useMemo(
-    () => distributeIntoColumns(sections, effectiveColumns),
-    [sections, effectiveColumns],
-  );
+  const columns: LyricSection[][] = useMemo(() => {
+    const cpl = getApproxCharsPerLine(ratio.id, effectiveColumns);
+    return distributeIntoColumns(sections, effectiveColumns, cpl);
+  }, [sections, effectiveColumns, ratio.id]);
 
-  // Auto-fit lyrics cleanly inside fixed aspect ratio board
+  // Precompute continuous reading-order index for sections and lines (for terminal / HUD / editorial numbering)
+  const { sectionIndexMap, lineStartMap } = useMemo(() => {
+    const sMap: Record<string, number> = {};
+    const lMap: Record<string, number> = {};
+    let lCount = 1;
+    sections.forEach((sec, idx) => {
+      sMap[sec.id] = idx + 1;
+      lMap[sec.id] = lCount;
+      for (const ln of sec.lines) {
+        if (ln.kind === 'lyric') lCount += 1;
+      }
+    });
+    return { sectionIndexMap: sMap, lineStartMap: lMap };
+  }, [sections]);
+
+  const effectiveAlign: 'left' | 'center' =
+    alignMode === 'auto' ? template.defaultAlign : alignMode;
+
+  // Accurate binary-search Auto-Fit so manualFontScale NEVER silently clips lyrics when autoFit is enabled
   useLayoutEffect(() => {
-    if (!autoFit) {
-      setFitScale(1);
-      return;
-    }
     const outer = boardContainerRef.current;
     const inner = boardInnerRef.current;
     if (!outer || !inner) return;
 
-    // Reset to measure natural height at scale 1
-    inner.style.setProperty('--fit-scale', '1');
-    const availableH = outer.clientHeight;
-    const naturalH = inner.scrollHeight;
-
-    if (availableH > 40 && naturalH > availableH) {
-      // Iterative step-down so text reflow + tighter card spacing fit cleanly
-      let scale = Math.max(0.56, Math.min(1, (availableH / naturalH) * 0.96));
-      inner.style.setProperty('--fit-scale', scale.toFixed(3));
-      // One refinement pass after reflow
-      const afterH = inner.scrollHeight;
-      if (afterH > availableH) {
-        scale = Math.max(0.52, scale * (availableH / afterH) * 0.96);
+    let cancelled = false;
+    const measureAndFit = () => {
+      if (cancelled) return;
+      if (!autoFit) {
+        inner.style.setProperty('--fit-scale', String(manualFontScale));
+        const overflows = outer.clientHeight > 40 && inner.scrollHeight > outer.clientHeight + 2;
+        setFitScale(manualFontScale);
+        onOverflowChange?.(overflows);
+        return;
       }
-      setFitScale(Number(scale.toFixed(3)));
-    } else {
-      setFitScale(1);
+
+      const availableH = outer.clientHeight;
+      if (availableH <= 40) return;
+
+      const maxScale = Math.max(0.5, manualFontScale);
+      const minScale = 0.44;
+
+      inner.style.setProperty('--fit-scale', maxScale.toFixed(3));
+      if (inner.scrollHeight <= availableH) {
+        setFitScale(Number(maxScale.toFixed(3)));
+        onOverflowChange?.(false);
+        return;
+      }
+
+      // Binary search for largest scale that fits inside availableH
+      let lo = minScale;
+      let hi = maxScale;
+      let best = minScale;
+      for (let step = 0; step < 8; step++) {
+        const mid = (lo + hi) / 2;
+        inner.style.setProperty('--fit-scale', mid.toFixed(3));
+        if (inner.scrollHeight <= availableH) {
+          best = mid;
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      inner.style.setProperty('--fit-scale', best.toFixed(3));
+      const stillOver = inner.scrollHeight > availableH + 2;
+      setFitScale(Number(best.toFixed(3)));
+      onOverflowChange?.(stillOver);
+    };
+
+    measureAndFit();
+
+    // Re-fit once Google Fonts finish loading (prevents post-load clipping)
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(measureAndFit).catch(() => {});
     }
+
+    const ro = new ResizeObserver(measureAndFit);
+    ro.observe(outer);
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+    };
   }, [
     autoFit,
     lyrics,
@@ -191,13 +259,19 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
     songTitle,
     ratio.id,
     template.id,
+    template.layout,
     effectiveColumns,
     styleDisplayMode,
+    effectiveAlign,
+    showLineNumbers,
     manualFontScale,
+    onOverflowChange,
   ]);
 
-  const appliedScale = autoFit ? fitScale * manualFontScale : manualFontScale;
+  const appliedScale = fitScale;
   const displayTitle = songTitle.trim() || 'UNTITLED TRACK';
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const slug = (songTitle.trim() || 'untitled').toLowerCase().replace(/[^a-z0-9ก-๙]+/gi, '-').slice(0, 24);
 
   const cssVars = {
     width: `${ratio.width}px`,
@@ -230,12 +304,230 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
     '--fit-scale': appliedScale,
   } as React.CSSProperties;
 
+  const renderSunoStyle = () => {
+    if (!sunoStyle.trim()) return null;
+    return (
+      <div className="poster-suno-wrap">
+        {styleDisplayMode === 'chips' ? (
+          <div className="poster-suno-chips">
+            <span className="poster-suno-label">SUNO STYLE</span>
+            {styleTags.map((tag, i) => (
+              <span key={`${tag}-${i}`} className="poster-chip">
+                {tag}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="poster-suno-bar">
+            <span className="poster-suno-label">SUNO STYLE ▸</span>
+            <span className="poster-suno-prompt-text">
+              {sunoStyle.trim()}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  /* ---------- DISTINCT HEADER ARCHETYPE PER LAYOUT ---------- */
+  const renderHeader = () => {
+    const titleEl = (
+      <h1
+        className="poster-title"
+        style={{ textTransform: template.titleTransform }}
+      >
+        {displayTitle}
+      </h1>
+    );
+
+    if (template.layout === 'terminal') {
+      return (
+        <header className="poster-header hdr-terminal">
+          <div className="term-bar">
+            <div className="term-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <span className="term-path">
+              {template.pattern === 'cinema-slate'
+                ? `SLATE://MV-DOC/${slug}.txt`
+                : `FILE://LYRICS/${slug}.md`}
+            </span>
+            <span className="poster-doc-meta">{docDate}</span>
+          </div>
+          <div className="term-main">
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+            <div className="term-title-block">
+              <span className="term-eyebrow">
+                {template.pattern === 'cinema-slate'
+                  ? 'SCENE 01 · TAKE 01 · PRODUCTION SHEET'
+                  : 'SPECIFICATION SHEET · SUNO LYRICS'}
+              </span>
+              {titleEl}
+            </div>
+          </div>
+          {renderSunoStyle()}
+        </header>
+      );
+    }
+
+    if (template.layout === 'editorial') {
+      return (
+        <header className="poster-header hdr-editorial">
+          <div className="ed-top">
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+            <span className="ed-issue">LYRIC EDITION · {docDate}</span>
+          </div>
+          <div className="ed-title-wrap">
+            <span className="ed-bar" aria-hidden="true" />
+            <div className="ed-title-col">
+              <span className="ed-kicker">OFFICIAL LYRICS &amp; SUNO PROMPT</span>
+              {titleEl}
+            </div>
+          </div>
+          {renderSunoStyle()}
+        </header>
+      );
+    }
+
+    if (template.layout === 'poster') {
+      return (
+        <header className="poster-header hdr-poster">
+          <div className="poster-brand-row">
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+            <span className="zine-stamp">★ ISSUE {docDate}</span>
+          </div>
+          <div className="zine-banner">{titleEl}</div>
+          {renderSunoStyle()}
+        </header>
+      );
+    }
+
+    if (template.layout === 'liner') {
+      return (
+        <header className="poster-header hdr-liner">
+          <div className="liner-meta-row">
+            <span>SIDE A · TRACK 01</span>
+            <span className="liner-glyph" aria-hidden="true">{template.dividerGlyph}</span>
+            <span>{docDate}</span>
+          </div>
+          <div className="liner-brand-center">
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+          </div>
+          {titleEl}
+          {renderSunoStyle()}
+          <div className="liner-double-rule" aria-hidden="true" />
+        </header>
+      );
+    }
+
+    if (template.layout === 'cassette') {
+      return (
+        <header className="poster-header hdr-cassette">
+          <div className="tape-pill-bar">
+            <span className="tape-side">
+              <span className="tape-reel" aria-hidden="true" /> A-SIDE ▸
+            </span>
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+            <span className="poster-doc-meta">{docDate}</span>
+          </div>
+          {titleEl}
+          {renderSunoStyle()}
+        </header>
+      );
+    }
+
+    if (template.layout === 'metal') {
+      return (
+        <header className="poster-header hdr-metal">
+          <div className="metal-plaque-bar">
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+            <span className="metal-spec-id">NO. {template.number} // {docDate}</span>
+          </div>
+          <div className="metal-engraved-well">
+            {titleEl}
+            {renderSunoStyle()}
+          </div>
+        </header>
+      );
+    }
+
+    if (template.layout === 'hud') {
+      return (
+        <header className="poster-header hdr-hud">
+          <div className="poster-brand-row">
+            <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+            <span className="hud-status">
+              <i className="hud-dot" aria-hidden="true" /> REC · {docDate}
+            </span>
+          </div>
+          <div className="hud-title-row">
+            <span className="hud-index">01</span>
+            {titleEl}
+          </div>
+          {renderSunoStyle()}
+          <div className="poster-divider" aria-hidden="true">
+            <span className="poster-divider-line" />
+            <span className="poster-divider-glyph">{template.dividerGlyph}</span>
+            <span className="poster-divider-line" />
+          </div>
+        </header>
+      );
+    }
+
+    // Default: luxury
+    return (
+      <header className="poster-header hdr-luxury">
+        <div className="poster-brand-row">
+          <img src={logoMixImage} alt="MIX IMAGE NATTANONT" className="poster-brand-logo" />
+          <span className="poster-doc-meta">{docDate}</span>
+        </div>
+        <div className="lux-ornament-top" aria-hidden="true">
+          <span />
+          <i>{template.dividerGlyph}</i>
+          <span />
+        </div>
+        {titleEl}
+        {renderSunoStyle()}
+        <div className="poster-divider" aria-hidden="true">
+          <span className="poster-divider-line" />
+          <span className="poster-divider-glyph">{template.dividerGlyph}</span>
+          <span className="poster-divider-line" />
+        </div>
+      </header>
+    );
+  };
+
+  const formatSectionBadge = (sec: LyricSection) => {
+    const idx = pad2(sectionIndexMap[sec.id] ?? 1);
+    const upper = sec.header.toUpperCase();
+    switch (template.layout) {
+      case 'hud':
+        return `${idx} // ${upper}`;
+      case 'terminal':
+        return `> ${idx}_${upper}`;
+      case 'metal':
+        return `SEC ${idx} · ${upper}`;
+      case 'poster':
+        return `#${idx} ${upper}`;
+      case 'editorial':
+        return `${idx}. ${upper}`;
+      case 'liner':
+        return `— ${upper} —`;
+      case 'cassette':
+        return `● ${upper}`;
+      default:
+        return `[ ${upper} ]`;
+    }
+  };
+
   return (
     <div
       ref={posterRef}
-      className={`poster-sheet pattern-${template.pattern} cardstyle-${template.cardStyle} ratio-${ratio.id.replace(':', 'x')} ${
+      className={`poster-sheet layout-${template.layout} align-${effectiveAlign} pattern-${template.pattern} cardstyle-${template.cardStyle} ratio-${ratio.id.replace(':', 'x')} ${
         template.isLight ? 'theme-light' : 'theme-dark'
-      }`}
+      } ${showLineNumbers ? 'has-linenums' : ''}`}
       style={cssVars}
     >
       {/* Decorative Background Layer */}
@@ -244,56 +536,7 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
 
       {/* Inner Content Flex Column */}
       <div className="poster-content">
-        {/* TOP HEADER */}
-        <header className="poster-header">
-          <div className="poster-brand-row">
-            <img
-              src={logoMixImage}
-              alt="MIX IMAGE NATTANONT"
-              className="poster-brand-logo"
-            />
-            <span className="poster-doc-meta">{docDate}</span>
-          </div>
-
-          <h1
-            className="poster-title"
-            style={{ textTransform: template.titleTransform }}
-          >
-            {displayTitle}
-          </h1>
-
-          {/* SUNO STYLE DISPLAY (NO BPM / NO GENRE) */}
-          {sunoStyle.trim() && (
-            <div className="poster-suno-wrap">
-              {styleDisplayMode === 'chips' ? (
-                <div className="poster-suno-chips">
-                  <span className="poster-suno-label">SUNO STYLE</span>
-                  {styleTags.map((tag, i) => (
-                    <span key={i} className="poster-chip">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <div className="poster-suno-bar">
-                  <span className="poster-suno-label">SUNO STYLE ▸</span>
-                  <span className="poster-suno-prompt-text">
-                    {sunoStyle.trim()}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* DIVIDER */}
-          <div className="poster-divider" aria-hidden="true">
-            <span className="poster-divider-line" />
-            <span className="poster-divider-glyph">
-              {template.dividerGlyph}
-            </span>
-            <span className="poster-divider-line" />
-          </div>
-        </header>
+        {renderHeader()}
 
         {/* LYRICS MULTI-COLUMN BOARD */}
         <main className="poster-board-wrap" ref={boardContainerRef}>
@@ -311,6 +554,8 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
                   const badge = getBadgeAccent(sec.badgeType, template);
                   const isFinal = sec.badgeType === 'final';
                   const isChorus = sec.badgeType === 'chorus';
+                  let runningLine = lineStartMap[sec.id] ?? 1;
+
                   return (
                     <section
                       key={sec.id}
@@ -322,13 +567,21 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
                       <div className="poster-sec-head">
                         <span
                           className="poster-sec-badge"
-                          style={{
-                            color: badge.color,
-                            backgroundColor: badge.bg,
-                            borderColor: badge.border,
-                          }}
+                          style={
+                            template.layout === 'poster' && isChorus
+                              ? {
+                                  color: template.colors.bg,
+                                  backgroundColor: template.colors.accent1,
+                                  borderColor: template.colors.accent1,
+                                }
+                              : {
+                                  color: badge.color,
+                                  backgroundColor: badge.bg,
+                                  borderColor: badge.border,
+                                }
+                          }
                         >
-                          [ {sec.header.toUpperCase()} ]
+                          {formatSectionBadge(sec)}
                         </span>
                         {sec.note && (
                           <span className="poster-sec-note">[{sec.note}]</span>
@@ -348,9 +601,17 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
                                 </div>
                               );
                             }
+                            const ln = runningLine++;
                             return (
                               <div key={lIdx} className="lyric-line">
-                                {renderSpans(line.spans)}
+                                {showLineNumbers && (
+                                  <span className="lyric-ln" aria-hidden="true">
+                                    {pad2(ln)}
+                                  </span>
+                                )}
+                                <span className="lyric-text">
+                                  {renderSpans(line.spans)}
+                                </span>
                               </div>
                             );
                           })}
@@ -366,7 +627,10 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
 
         {/* LOCKED FOOTER WITH CONTACT INFO */}
         <footer className="poster-footer">
-          <div className="poster-footer-brand">{LOCKED_BRAND_FOOTER}</div>
+          <div className="poster-footer-brand">
+            {template.layout === 'terminal' ? 'EOF // ' : ''}
+            {LOCKED_BRAND_FOOTER}
+          </div>
           <div className="poster-footer-contact">
             <div className="poster-contact-line">
               <span>

@@ -1,6 +1,7 @@
 import { toJpeg, toPng } from 'html-to-image';
 import { AspectRatioConfig } from '../data/ratios';
 import { PosterTemplate } from '../data/templates';
+import { stripEmphasisMarkers } from './parser';
 
 export interface ExportResult {
   filename: string;
@@ -31,6 +32,86 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
+async function waitForImagesReady(root: HTMLElement): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(async (img) => {
+      if (!img.complete) {
+        await new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+        });
+      }
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {
+          // Ignore decode failures for decorative images
+        }
+      }
+    }),
+  );
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function exportLyricsTextFile(
+  songTitle: string,
+  docDate: string,
+  sunoStyle: string,
+  lyrics: string,
+): string {
+  const cleanTitle = songTitle.trim() || 'UNTITLED TRACK';
+  const cleanLyrics = stripEmphasisMarkers(lyrics).trim();
+  const content = [
+    `TITLE: ${cleanTitle}`,
+    `DATE: ${docDate || '-'}`,
+    sunoStyle.trim() ? `SUNO STYLE: ${sunoStyle.trim()}` : '',
+    '='.repeat(48),
+    cleanLyrics,
+    '='.repeat(48),
+    'MIX_NATTANONT // ZERO-DAY — Suno Lyric Document Studio',
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n\n');
+
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const filename = `${sanitizeFileName(cleanTitle)}_suno-lyrics.txt`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return filename;
+}
+
 export async function exportPosterImage(
   node: HTMLElement,
   format: 'png' | 'jpg',
@@ -41,6 +122,7 @@ export async function exportPosterImage(
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
+  await waitForImagesReady(node);
 
   const options = {
     width: ratio.width,
@@ -50,6 +132,7 @@ export async function exportPosterImage(
     pixelRatio: 1,
     backgroundColor: template.colors.bg,
     quality: format === 'jpg' ? 0.94 : 1,
+    cacheBust: false,
     style: {
       transform: 'none',
       transformOrigin: 'top left',
@@ -59,9 +142,13 @@ export async function exportPosterImage(
 
   // Warmup pass helps Chromium materialize embedded Google Fonts inside foreignObject
   try {
-    await toPng(node, { ...options, canvasWidth: Math.round(ratio.width * 0.5), canvasHeight: Math.round(ratio.height * 0.5) });
+    await toPng(node, {
+      ...options,
+      canvasWidth: Math.round(ratio.width * 0.5),
+      canvasHeight: Math.round(ratio.height * 0.5),
+    });
   } catch {
-    // Ignore warmup failures and proceed to full export
+    // Proceed to main render pass
   }
 
   const dataUrl =

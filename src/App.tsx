@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize2, Minimize2, ZoomIn } from 'lucide-react';
 import { FullscreenModal } from './components/FullscreenModal';
 import {
+  AlignMode,
   ColumnMode,
   PosterCanvas,
   StyleDisplayMode,
@@ -28,51 +29,23 @@ interface SavedState {
   templateId: string;
   columnMode: ColumnMode;
   styleDisplayMode: StyleDisplayMode;
+  alignMode: AlignMode;
+  showLineNumbers: boolean;
   autoFit: boolean;
   manualFontScale: number;
 }
 
+const VALID_COLUMNS: ColumnMode[] = ['auto', 1, 2, 3];
+const VALID_STYLE_MODES: StyleDisplayMode[] = ['chips', 'bar'];
+const VALID_ALIGN_MODES: AlignMode[] = ['auto', 'left', 'center'];
+
+function clampScale(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 1;
+  return Math.max(0.65, Math.min(1.25, val));
+}
+
 function loadSavedState(): SavedState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<SavedState>;
-      return {
-        songTitle:
-          typeof parsed.songTitle === 'string'
-            ? parsed.songTitle
-            : DEFAULT_SONG_TITLE,
-        docDate:
-          typeof parsed.docDate === 'string' && parsed.docDate.trim()
-            ? parsed.docDate
-            : getTodayDateString(),
-        sunoStyle:
-          typeof parsed.sunoStyle === 'string'
-            ? parsed.sunoStyle
-            : DEFAULT_SUNO_STYLE,
-        lyrics:
-          typeof parsed.lyrics === 'string' ? parsed.lyrics : DEFAULT_LYRICS,
-        ratioId:
-          parsed.ratioId && parsed.ratioId in RATIO_MAP
-            ? parsed.ratioId
-            : '4:5',
-        templateId:
-          parsed.templateId && parsed.templateId in TEMPLATE_MAP
-            ? parsed.templateId
-            : TEMPLATES[0].id,
-        columnMode: parsed.columnMode ?? 'auto',
-        styleDisplayMode: parsed.styleDisplayMode ?? 'chips',
-        autoFit: typeof parsed.autoFit === 'boolean' ? parsed.autoFit : true,
-        manualFontScale:
-          typeof parsed.manualFontScale === 'number'
-            ? parsed.manualFontScale
-            : 1,
-      };
-    }
-  } catch {
-    // Fallback to defaults
-  }
-  return {
+  const defaults: SavedState = {
     songTitle: DEFAULT_SONG_TITLE,
     docDate: getTodayDateString(),
     sunoStyle: DEFAULT_SUNO_STYLE,
@@ -81,9 +54,52 @@ function loadSavedState(): SavedState {
     templateId: TEMPLATES[0].id,
     columnMode: 'auto',
     styleDisplayMode: 'chips',
+    alignMode: 'auto',
+    showLineNumbers: false,
     autoFit: true,
     manualFontScale: 1,
   };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<SavedState>;
+    return {
+      songTitle:
+        typeof parsed.songTitle === 'string' ? parsed.songTitle : defaults.songTitle,
+      docDate:
+        typeof parsed.docDate === 'string' && parsed.docDate.trim()
+          ? parsed.docDate
+          : defaults.docDate,
+      sunoStyle:
+        typeof parsed.sunoStyle === 'string' ? parsed.sunoStyle : defaults.sunoStyle,
+      lyrics: typeof parsed.lyrics === 'string' ? parsed.lyrics : defaults.lyrics,
+      ratioId:
+        parsed.ratioId && parsed.ratioId in RATIO_MAP ? parsed.ratioId : defaults.ratioId,
+      templateId:
+        parsed.templateId && parsed.templateId in TEMPLATE_MAP
+          ? parsed.templateId
+          : defaults.templateId,
+      columnMode: VALID_COLUMNS.includes(parsed.columnMode as ColumnMode)
+        ? (parsed.columnMode as ColumnMode)
+        : defaults.columnMode,
+      styleDisplayMode: VALID_STYLE_MODES.includes(
+        parsed.styleDisplayMode as StyleDisplayMode,
+      )
+        ? (parsed.styleDisplayMode as StyleDisplayMode)
+        : defaults.styleDisplayMode,
+      alignMode: VALID_ALIGN_MODES.includes(parsed.alignMode as AlignMode)
+        ? (parsed.alignMode as AlignMode)
+        : defaults.alignMode,
+      showLineNumbers:
+        typeof parsed.showLineNumbers === 'boolean'
+          ? parsed.showLineNumbers
+          : defaults.showLineNumbers,
+      autoFit: typeof parsed.autoFit === 'boolean' ? parsed.autoFit : defaults.autoFit,
+      manualFontScale: clampScale(parsed.manualFontScale),
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 export const App: React.FC = () => {
@@ -99,17 +115,16 @@ export const App: React.FC = () => {
   const [styleDisplayMode, setStyleDisplayMode] = useState<StyleDisplayMode>(
     initial.styleDisplayMode,
   );
+  const [alignMode, setAlignMode] = useState<AlignMode>(initial.alignMode);
+  const [showLineNumbers, setShowLineNumbers] = useState(initial.showLineNumbers);
   const [autoFit, setAutoFit] = useState(initial.autoFit);
-  const [manualFontScale, setManualFontScale] = useState(
-    initial.manualFontScale,
-  );
+  const [manualFontScale, setManualFontScale] = useState(initial.manualFontScale);
+  const [isOverflowing, setIsOverflowing] = useState(false);
 
   const [zoomMode, setZoomMode] = useState<'fit' | '75' | '100'>('fit');
   const [fitScale, setFitScale] = useState(0.55);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [exportingFormat, setExportingFormat] = useState<'png' | 'jpg' | null>(
-    null,
-  );
+  const [exportingFormat, setExportingFormat] = useState<'png' | 'jpg' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -119,6 +134,14 @@ export const App: React.FC = () => {
   const ratio = RATIO_MAP[ratioId];
   const template = TEMPLATE_MAP[templateId] ?? TEMPLATES[0];
 
+  const handleTemplateChange = useCallback((id: string) => {
+    setTemplateId(id);
+    const tpl = TEMPLATE_MAP[id];
+    if (tpl) {
+      setShowLineNumbers(Boolean(tpl.defaultLineNumbers));
+    }
+  }, []);
+
   const notify = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) {
@@ -127,6 +150,14 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
     }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   // Auto-save to localStorage
@@ -140,6 +171,8 @@ export const App: React.FC = () => {
       templateId,
       columnMode,
       styleDisplayMode,
+      alignMode,
+      showLineNumbers,
       autoFit,
       manualFontScale,
     };
@@ -157,6 +190,8 @@ export const App: React.FC = () => {
     templateId,
     columnMode,
     styleDisplayMode,
+    alignMode,
+    showLineNumbers,
     autoFit,
     manualFontScale,
   ]);
@@ -178,8 +213,7 @@ export const App: React.FC = () => {
     return () => ro.disconnect();
   }, [ratio.width, ratio.height]);
 
-  const previewScale =
-    zoomMode === 'fit' ? fitScale : zoomMode === '75' ? 0.75 : 1;
+  const previewScale = zoomMode === 'fit' ? fitScale : zoomMode === '75' ? 0.75 : 1;
 
   const handleExport = useCallback(
     async (format: 'png' | 'jpg') => {
@@ -216,6 +250,8 @@ export const App: React.FC = () => {
     setTemplateId(TEMPLATES[0].id);
     setColumnMode('auto');
     setStyleDisplayMode('chips');
+    setAlignMode('auto');
+    setShowLineNumbers(false);
     setAutoFit(true);
     setManualFontScale(1);
     notify('รีเซ็ตกลับเป็นค่าเริ่มต้นแล้ว');
@@ -235,15 +271,20 @@ export const App: React.FC = () => {
         ratioId={ratioId}
         onRatioChange={setRatioId}
         templateId={templateId}
-        onTemplateChange={setTemplateId}
+        onTemplateChange={handleTemplateChange}
         columnMode={columnMode}
         onColumnModeChange={setColumnMode}
         styleDisplayMode={styleDisplayMode}
         onStyleDisplayModeChange={setStyleDisplayMode}
+        alignMode={alignMode}
+        onAlignModeChange={setAlignMode}
+        showLineNumbers={showLineNumbers}
+        onShowLineNumbersChange={setShowLineNumbers}
         autoFit={autoFit}
         onAutoFitChange={setAutoFit}
         manualFontScale={manualFontScale}
         onManualFontScaleChange={setManualFontScale}
+        isOverflowing={isOverflowing}
         onExport={handleExport}
         exportingFormat={exportingFormat}
         onOpenFullscreen={() => setIsFullscreen(true)}
@@ -257,7 +298,7 @@ export const App: React.FC = () => {
           <div className="preview-meta">
             <span className="meta-badge ratio-badge">{ratio.label}</span>
             <span className="meta-badge tpl-badge">
-              #{template.number} {template.name}
+              #{template.number} {template.name} · {template.layoutLabel}
             </span>
             <span className="meta-dims">
               {ratio.exportWidth} × {ratio.exportHeight} px
@@ -325,8 +366,11 @@ export const App: React.FC = () => {
                 ratio={ratio}
                 columnMode={columnMode}
                 styleDisplayMode={styleDisplayMode}
+                alignMode={alignMode}
+                showLineNumbers={showLineNumbers}
                 autoFit={autoFit}
                 manualFontScale={manualFontScale}
+                onOverflowChange={setIsOverflowing}
               />
             </div>
           </div>
@@ -344,6 +388,8 @@ export const App: React.FC = () => {
         ratio={ratio}
         columnMode={columnMode}
         styleDisplayMode={styleDisplayMode}
+        alignMode={alignMode}
+        showLineNumbers={showLineNumbers}
         autoFit={autoFit}
         manualFontScale={manualFontScale}
         onExport={handleExport}

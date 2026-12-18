@@ -1,10 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlertTriangle,
   Check,
   Columns,
   Copy,
   Download,
   Eye,
+  FileText,
+  Hash,
   Lock,
   RotateCcw,
   Sparkles,
@@ -22,7 +27,13 @@ import {
   TemplateCategory,
   TEMPLATES,
 } from '../data/templates';
-import { ColumnMode, StyleDisplayMode } from './PosterCanvas';
+import {
+  computeLyricStats,
+  parseSunoLyrics,
+  stripEmphasisMarkers,
+} from '../utils/parser';
+import { copyToClipboard, exportLyricsTextFile } from '../utils/exporter';
+import { AlignMode, ColumnMode, StyleDisplayMode } from './PosterCanvas';
 
 interface SidebarProps {
   songTitle: string;
@@ -41,10 +52,15 @@ interface SidebarProps {
   onColumnModeChange: (m: ColumnMode) => void;
   styleDisplayMode: StyleDisplayMode;
   onStyleDisplayModeChange: (m: StyleDisplayMode) => void;
+  alignMode: AlignMode;
+  onAlignModeChange: (m: AlignMode) => void;
+  showLineNumbers: boolean;
+  onShowLineNumbersChange: (v: boolean) => void;
   autoFit: boolean;
   onAutoFitChange: (v: boolean) => void;
   manualFontScale: number;
   onManualFontScaleChange: (v: number) => void;
+  isOverflowing: boolean;
   onExport: (format: 'png' | 'jpg') => void;
   exportingFormat: 'png' | 'jpg' | null;
   onOpenFullscreen: () => void;
@@ -69,10 +85,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onColumnModeChange,
   styleDisplayMode,
   onStyleDisplayModeChange,
+  alignMode,
+  onAlignModeChange,
+  showLineNumbers,
+  onShowLineNumbersChange,
   autoFit,
   onAutoFitChange,
   manualFontScale,
   onManualFontScaleChange,
+  isOverflowing,
   onExport,
   exportingFormat,
   onOpenFullscreen,
@@ -80,9 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNotify,
 }) => {
   const [category, setCategory] = useState<TemplateCategory>('all');
-  const [copiedField, setCopiedField] = useState<'style' | 'lyrics' | null>(
-    null,
-  );
+  const [copiedField, setCopiedField] = useState<'style' | 'lyrics' | 'clean' | null>(null);
   const lyricsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const activeRatio = useMemo(
@@ -90,24 +109,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [ratioId],
   );
 
+  const activeTemplate = useMemo(
+    () => TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0],
+    [templateId],
+  );
+
+  const lyricStats = useMemo(
+    () => computeLyricStats(parseSunoLyrics(lyrics)),
+    [lyrics],
+  );
+
   const filteredTemplates = useMemo(() => {
     if (category === 'all') return TEMPLATES;
     return TEMPLATES.filter((t) => t.category === category);
   }, [category]);
 
-  const handleCopy = async (field: 'style' | 'lyrics', text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedField(field);
-      onNotify(
-        field === 'style'
-          ? 'คัดลอก Suno Style แล้ว พร้อมวางใน Suno!'
-          : 'คัดลอกเนื้อเพลง (พร้อมหัวข้อ []) แล้ว!',
-      );
-      window.setTimeout(() => setCopiedField(null), 1800);
-    } catch {
+  const handleCopy = async (field: 'style' | 'lyrics' | 'clean', text: string) => {
+    const ok = await copyToClipboard(text);
+    if (!ok) {
       onNotify('ไม่สามารถคัดลอกได้ กรุณาเลือกข้อความแล้วกด Ctrl+C');
+      return;
     }
+    setCopiedField(field);
+    onNotify(
+      field === 'style'
+        ? 'คัดลอก Suno Style แล้ว พร้อมวางใน Suno!'
+        : field === 'clean'
+          ? 'คัดลอกเนื้อร้องสะอาด (ลบ * แล้ว) พร้อมวางใน Suno!'
+          : 'คัดลอกเนื้อเพลง (พร้อมหัวข้อ []) แล้ว!',
+    );
+    window.setTimeout(() => setCopiedField(null), 1800);
   };
 
   const insertSectionTag = (tag: string) => {
@@ -122,14 +153,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const after = lyrics.slice(end);
     const needsLeadingNewline = before.length > 0 && !before.endsWith('\n');
     const insertion = `${needsLeadingNewline ? '\n\n' : ''}${tag}\n`;
-    const nextValue = `${before}${insertion}${after}`;
-    onLyricsChange(nextValue);
+    onLyricsChange(`${before}${insertion}${after}`);
 
+    const scrollTop = el.scrollTop;
     requestAnimationFrame(() => {
       el.focus();
       const cursor = start + insertion.length;
       el.setSelectionRange(cursor, cursor);
+      el.scrollTop = scrollTop;
     });
+  };
+
+  const wrapSelection = (marker: '*' | '**') => {
+    const el = lyricsTextareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const selected = lyrics.slice(start, end) || 'คำที่ต้องการเน้น';
+    const before = lyrics.slice(0, start);
+    const after = lyrics.slice(end);
+    const wrapped = `${marker}${selected}${marker}`;
+    onLyricsChange(`${before}${wrapped}${after}`);
+    const scrollTop = el.scrollTop;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + marker.length, start + marker.length + selected.length);
+      el.scrollTop = scrollTop;
+    });
+  };
+
+  const handleExportTxt = () => {
+    const file = exportLyricsTextFile(songTitle, docDate, sunoStyle, lyrics);
+    onNotify(`✓ ดาวน์โหลดไฟล์ข้อความ ${file} แล้ว`);
   };
 
   return (
@@ -141,7 +196,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="sb-logo">
               <Sparkles size={16} className="sb-logo-icon" />
               <span>LYRIC DOC STUDIO</span>
-              <span className="sb-ver">v2.0</span>
+              <span className="sb-ver">v2.5</span>
             </div>
             <div className="sb-locked-brand" title="ล็อคหัวกระดาษถาวรตามคำสั่ง">
               <Lock size={11} />
@@ -173,21 +228,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {ASPECT_RATIOS.map((r) => {
               const isActive = r.id === ratioId;
               const boxW =
-                r.id === '16:9'
-                  ? 26
-                  : r.id === '5:4'
-                    ? 22
-                    : r.id === '4:5'
-                      ? 16
-                      : 12;
+                r.id === '16:9' ? 26 : r.id === '5:4' ? 22 : r.id === '4:5' ? 16 : 12;
               const boxH =
-                r.id === '16:9'
-                  ? 15
-                  : r.id === '5:4'
-                    ? 18
-                    : r.id === '4:5'
-                      ? 20
-                      : 21;
+                r.id === '16:9' ? 15 : r.id === '5:4' ? 18 : r.id === '4:5' ? 20 : 21;
               return (
                 <button
                   key={r.id}
@@ -195,10 +238,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className={`ratio-btn ${isActive ? 'active' : ''}`}
                   onClick={() => onRatioChange(r.id)}
                 >
-                  <span
-                    className="ratio-icon"
-                    style={{ width: boxW, height: boxH }}
-                  />
+                  <span className="ratio-icon" style={{ width: boxW, height: boxH }} />
                   <span className="ratio-name">{r.label}</span>
                   <span className="ratio-sub">{r.subtitle}</span>
                 </button>
@@ -237,12 +277,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* 3. SUNO STYLE PROMPT (NO BPM / NO GENRE) */}
+        {/* 3. SUNO STYLE PROMPT */}
         <div className="sb-group">
           <div className="sb-label-row">
             <label className="sb-label" htmlFor="sunoStyleInput">
               <Wand2 size={13} style={{ display: 'inline', marginRight: 5 }} />
-              Suno Style Prompt (สไตล์เพลงสำหรับ Suno)
+              Suno Style Prompt
             </label>
             <div className="sb-inline-tools">
               <span className="sb-char-count">{sunoStyle.length} chars</span>
@@ -251,11 +291,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="sb-mini-btn"
                 onClick={() => handleCopy('style', sunoStyle)}
               >
-                {copiedField === 'style' ? (
-                  <Check size={12} />
-                ) : (
-                  <Copy size={12} />
-                )}
+                {copiedField === 'style' ? <Check size={12} /> : <Copy size={12} />}
                 <span>คัดลอก</span>
               </button>
             </div>
@@ -267,7 +303,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             rows={3}
             value={sunoStyle}
             onChange={(e) => onSunoStyleChange(e.target.value)}
-            placeholder="ใส่ Style Prompt ที่ใช้กับ Suno คั่นด้วยเครื่องหมายจุลภาค (,) เช่น dark cyberpunk trap, heavy 808s, Thai male rap..."
+            placeholder="ใส่ Style Prompt ที่ใช้กับ Suno คั่นด้วยเครื่องหมายจุลภาค (,)"
           />
 
           <div className="sb-subrow">
@@ -307,24 +343,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* 4. LYRICS EDITOR (LOCKED [] SECTION HEADERS) */}
+        {/* 4. LYRICS EDITOR */}
         <div className="sb-group">
           <div className="sb-label-row">
             <label className="sb-label" htmlFor="lyricsInput">
-              เนื้อเพลง (ล็อค <code>[...]</code> เป็นหัวข้อท่อน)
+              เนื้อเพลง (ล็อค <code>[...]</code>)
             </label>
-            <button
-              type="button"
-              className="sb-mini-btn"
-              onClick={() => handleCopy('lyrics', lyrics)}
-            >
-              {copiedField === 'lyrics' ? (
-                <Check size={12} />
-              ) : (
-                <Copy size={12} />
-              )}
-              <span>คัดลอกเนื้อ</span>
-            </button>
+            <div className="sb-inline-tools">
+              <button
+                type="button"
+                className="sb-mini-btn"
+                title="คัดลอกเนื้อร้องโดยลบ * สำหรับวางใน Suno"
+                onClick={() => handleCopy('clean', stripEmphasisMarkers(lyrics))}
+              >
+                {copiedField === 'clean' ? <Check size={12} /> : <Copy size={12} />}
+                <span>สำหรับ Suno</span>
+              </button>
+              <button
+                type="button"
+                className="sb-mini-btn"
+                title="บันทึกไฟล์ .txt"
+                onClick={handleExportTxt}
+              >
+                <FileText size={12} />
+                <span>.TXT</span>
+              </button>
+            </div>
           </div>
 
           <div className="section-tag-bar">
@@ -350,26 +394,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
             placeholder="[Verse 1]&#10;พิมพ์เนื้อเพลงที่นี่...&#10;ใช้ *คำ* เน้นสี 1 หรือ **คำ** เน้นสี 2"
           />
 
-          <div className="sb-syntax-help">
-            <span>
-              <code>[ชื่อท่อน]</code> ล็อคเป็นหัวข้อการ์ด
-            </span>
-            <span>
-              <code>*คำ*</code> เน้นสีหลัก
-            </span>
-            <span>
-              <code>**คำ**</code> เน้นสีรอง
+          <div className="sb-syntax-row">
+            <div className="sb-inline-tools">
+              <button
+                type="button"
+                className="sb-mini-btn"
+                onClick={() => wrapSelection('*')}
+                title="คลุมคำแล้วกดเพื่อใส่ *เน้นสีหลัก*"
+              >
+                *เน้นสี 1*
+              </button>
+              <button
+                type="button"
+                className="sb-mini-btn"
+                onClick={() => wrapSelection('**')}
+                title="คลุมคำแล้วกดเพื่อใส่ **เน้นสีรอง**"
+              >
+                **เน้นสี 2**
+              </button>
+            </div>
+            <span className="sb-char-count">
+              {lyricStats.sectionCount} ท่อน · {lyricStats.lyricLineCount} บรรทัด
             </span>
           </div>
         </div>
 
-        {/* 5. 20 TEMPLATES GALLERY */}
+        {/* 5. 24 DISTINCT TEMPLATES GALLERY */}
         <div className="sb-group">
           <div className="sb-label-row">
-            <label className="sb-label">เทมเพลตดีไซน์ (20 แบบ)</label>
+            <label className="sb-label">เทมเพลตดีไซน์ (24 แบบ · 8 เลย์เอาต์)</label>
             <span className="sb-hint-pill">
-              #{TEMPLATES.find((t) => t.id === templateId)?.number}{' '}
-              {TEMPLATES.find((t) => t.id === templateId)?.name}
+              #{activeTemplate.number} {activeTemplate.layoutLabel}
             </span>
           </div>
 
@@ -389,6 +444,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="template-grid">
             {filteredTemplates.map((tpl: PosterTemplate) => {
               const isActive = tpl.id === templateId;
+              const isPosterLight = tpl.layout === 'poster' && !tpl.isLight;
               return (
                 <button
                   key={tpl.id}
@@ -397,17 +453,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => onTemplateChange(tpl.id)}
                   style={{
                     background: `linear-gradient(135deg, ${tpl.colors.bg} 0%, ${tpl.colors.bgSecondary} 100%)`,
-                    borderColor: isActive
-                      ? tpl.colors.accent1
-                      : tpl.colors.cardBorder,
+                    borderColor: isActive ? tpl.colors.accent1 : tpl.colors.cardBorder,
                   }}
                 >
                   <div className="tpl-top">
-                    <span
-                      className="tpl-num"
-                      style={{ color: tpl.colors.accent1 }}
-                    >
+                    <span className="tpl-num" style={{ color: tpl.colors.accent1 }}>
                       {tpl.number}
+                    </span>
+                    <span
+                      className="tpl-layout-tag"
+                      style={{
+                        color: isPosterLight ? '#fff' : tpl.colors.muted,
+                        borderColor: tpl.colors.cardBorder,
+                      }}
+                    >
+                      {tpl.layoutLabel}
+                    </span>
+                  </div>
+                  <div
+                    className="tpl-name"
+                    style={{
+                      color: isPosterLight ? tpl.colors.accent1 : tpl.colors.title,
+                      fontFamily: tpl.fonts.title,
+                    }}
+                  >
+                    {tpl.name}
+                  </div>
+                  <div className="tpl-bottom">
+                    <span className="tpl-thai" style={{ color: tpl.colors.muted }}>
+                      {tpl.thaiTag}
                     </span>
                     <div className="tpl-dots">
                       <span style={{ background: tpl.colors.accent1 }} />
@@ -415,33 +489,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span style={{ background: tpl.colors.accent3 }} />
                     </div>
                   </div>
-                  <div
-                    className="tpl-name"
-                    style={{
-                      color: tpl.colors.title,
-                      fontFamily: tpl.fonts.title,
-                    }}
-                  >
-                    {tpl.name}
-                  </div>
-                  <div
-                    className="tpl-thai"
-                    style={{ color: tpl.colors.muted }}
-                  >
-                    {tpl.thaiTag}
-                  </div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* 6. LAYOUT & AUTO-FIT CONTROLS */}
+        {/* 6. LAYOUT, ALIGNMENT, LINE NUMBERS & AUTO-FIT */}
         <div className="sb-group">
           <div className="sb-label-row">
             <label className="sb-label">
               <Columns size={13} style={{ display: 'inline', marginRight: 5 }} />
-              จัดคอลัมน์ &amp; ขนาดตัวอักษร
+              เลย์เอาต์ &amp; ขนาดตัวอักษร
             </label>
           </div>
 
@@ -459,6 +518,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ))}
             </div>
 
+            <div className="sb-segment-row">
+              <div className="sb-segment">
+                <button
+                  type="button"
+                  className={alignMode === 'auto' ? 'active' : ''}
+                  onClick={() => onAlignModeChange('auto')}
+                >
+                  จัดตามธีม
+                </button>
+                <button
+                  type="button"
+                  className={alignMode === 'left' ? 'active' : ''}
+                  onClick={() => onAlignModeChange('left')}
+                  title="ชิดซ้าย"
+                >
+                  <AlignLeft size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={alignMode === 'center' ? 'active' : ''}
+                  onClick={() => onAlignModeChange('center')}
+                  title="กึ่งกลาง"
+                >
+                  <AlignCenter size={13} />
+                </button>
+              </div>
+
+              <label className="autofit-check">
+                <input
+                  type="checkbox"
+                  checked={showLineNumbers}
+                  onChange={(e) => onShowLineNumbersChange(e.target.checked)}
+                />
+                <Hash size={12} />
+                <span>เลขบรรทัด</span>
+              </label>
+            </div>
+
             <div className="scale-row">
               <label className="autofit-check">
                 <input
@@ -472,7 +569,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="slider-wrap">
                 <input
                   type="range"
-                  min={0.7}
+                  min={0.65}
                   max={1.25}
                   step={0.02}
                   value={manualFontScale}
@@ -485,6 +582,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
             </div>
+
+            {isOverflowing && (
+              <div className="sb-overflow-warn" role="alert">
+                <AlertTriangle size={14} />
+                <span>เนื้อเพลงยาวเกินกรอบ ลองเพิ่มคอลัมน์หรือเปลี่ยนสัดส่วน 9:16 / 16:9</span>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -531,8 +635,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="export-meta-line">
-          ส่งออกความละเอียดสูง {activeRatio.exportWidth}×
-          {activeRatio.exportHeight} px · คมชัดไม่ตัดสระไทย
+          ส่งออกความละเอียดสูง {activeRatio.exportWidth}×{activeRatio.exportHeight} px · คมชัดไม่ตัดสระไทย
         </div>
       </div>
     </aside>

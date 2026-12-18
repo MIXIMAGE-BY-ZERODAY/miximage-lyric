@@ -2,7 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { AspectRatioConfig } from '../data/ratios';
 import { PosterTemplate } from '../data/templates';
-import { ColumnMode, PosterCanvas, StyleDisplayMode } from './PosterCanvas';
+import {
+  AlignMode,
+  ColumnMode,
+  PosterCanvas,
+  StyleDisplayMode,
+} from './PosterCanvas';
 
 interface FullscreenModalProps {
   isOpen: boolean;
@@ -15,6 +20,8 @@ interface FullscreenModalProps {
   ratio: AspectRatioConfig;
   columnMode: ColumnMode;
   styleDisplayMode: StyleDisplayMode;
+  alignMode: AlignMode;
+  showLineNumbers: boolean;
   autoFit: boolean;
   manualFontScale: number;
   onExport: (format: 'png' | 'jpg') => void;
@@ -32,6 +39,8 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
   ratio,
   columnMode,
   styleDisplayMode,
+  alignMode,
+  showLineNumbers,
   autoFit,
   manualFontScale,
   onExport,
@@ -74,7 +83,7 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
           <strong>{songTitle || 'UNTITLED TRACK'}</strong>
           <span>
             {ratio.label} ({ratio.exportWidth}×{ratio.exportHeight} px) · #
-            {template.number} {template.name}
+            {template.number} {template.name} ({template.layoutLabel})
           </span>
         </div>
         <div className="fs-actions">
@@ -136,6 +145,8 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
               ratio={ratio}
               columnMode={columnMode}
               styleDisplayMode={styleDisplayMode}
+              alignMode={alignMode}
+              showLineNumbers={showLineNumbers}
               autoFit={autoFit}
               manualFontScale={manualFontScale}
             />
