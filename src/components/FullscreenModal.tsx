@@ -24,6 +24,12 @@ interface FullscreenModalProps {
   showLineNumbers: boolean;
   autoFit: boolean;
   manualFontScale: number;
+  elastic: boolean;
+  splitLongSections: boolean;
+  customLogo: string | null;
+  logoScale: number;
+  logoOpacity: number;
+  canvasSize: { width: number; height: number };
   onExport: (format: 'png' | 'jpg') => void;
   exportingFormat: 'png' | 'jpg' | null;
 }
@@ -43,6 +49,12 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
   showLineNumbers,
   autoFit,
   manualFontScale,
+  elastic,
+  splitLongSections,
+  customLogo,
+  logoScale,
+  logoOpacity,
+  canvasSize,
   onExport,
   exportingFormat,
 }) => {
@@ -64,15 +76,15 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
       const el = stageRef.current;
       if (!el) return;
       const pad = 48;
-      const sx = (el.clientWidth - pad) / ratio.width;
-      const sy = (el.clientHeight - pad) / ratio.height;
-      setScale(Math.max(0.15, Math.min(1, sx, sy)));
+      const sx = (el.clientWidth - pad) / canvasSize.width;
+      const sy = (el.clientHeight - pad) / canvasSize.height;
+      setScale(Math.max(0.1, Math.min(1, sx, sy)));
     };
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(stageRef.current);
     return () => ro.disconnect();
-  }, [isOpen, ratio.width, ratio.height]);
+  }, [isOpen, canvasSize.width, canvasSize.height]);
 
   if (!isOpen) return null;
 
@@ -82,7 +94,7 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
         <div className="fs-info">
           <strong>{songTitle || 'UNTITLED TRACK'}</strong>
           <span>
-            {ratio.label} ({ratio.exportWidth}×{ratio.exportHeight} px) · #
+            {ratio.label} ({canvasSize.width}×{canvasSize.height} px) · #
             {template.number} {template.name} ({template.layoutLabel})
           </span>
         </div>
@@ -122,9 +134,10 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div
+          className="poster-scale-box"
           style={{
-            width: ratio.width * scale,
-            height: ratio.height * scale,
+            width: canvasSize.width * scale,
+            height: canvasSize.height * scale,
             position: 'relative',
           }}
         >
@@ -132,8 +145,8 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
             style={{
               transform: `scale(${scale})`,
               transformOrigin: 'top left',
-              width: ratio.width,
-              height: ratio.height,
+              width: canvasSize.width,
+              height: canvasSize.height,
             }}
           >
             <PosterCanvas
@@ -149,6 +162,11 @@ export const FullscreenModal: React.FC<FullscreenModalProps> = ({
               showLineNumbers={showLineNumbers}
               autoFit={autoFit}
               manualFontScale={manualFontScale}
+              elastic={elastic}
+              splitLongSections={splitLongSections}
+              customLogo={customLogo}
+              logoScale={logoScale}
+              logoOpacity={logoOpacity}
             />
           </div>
         </div>

@@ -10,11 +10,16 @@ import {
   Eye,
   FileText,
   Hash,
+  ImagePlus,
   Lock,
+  Minus,
+  Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
   Wand2,
 } from 'lucide-react';
+import logoMixImage from '../assets/logo-miximage.png';
 import { ASPECT_RATIOS, RatioId } from '../data/ratios';
 import {
   LOCKED_BRAND_HEADER,
@@ -33,7 +38,14 @@ import {
   stripEmphasisMarkers,
 } from '../utils/parser';
 import { copyToClipboard, exportLyricsTextFile } from '../utils/exporter';
-import { AlignMode, ColumnMode, StyleDisplayMode } from './PosterCanvas';
+import { AlignMode, ColumnMode, LayoutReport, StyleDisplayMode } from './PosterCanvas';
+
+interface ExportSizeInfo {
+  width: number;
+  height: number;
+  scale: number;
+  preferred: number;
+}
 
 interface SidebarProps {
   songTitle: string;
@@ -60,7 +72,19 @@ interface SidebarProps {
   onAutoFitChange: (v: boolean) => void;
   manualFontScale: number;
   onManualFontScaleChange: (v: number) => void;
-  isOverflowing: boolean;
+  elastic: boolean;
+  onElasticChange: (v: boolean) => void;
+  splitLongSections: boolean;
+  onSplitLongSectionsChange: (v: boolean) => void;
+  customLogo: string | null;
+  onCustomLogoChange: (dataUrl: string | null) => void;
+  logoScale: number;
+  onLogoScaleChange: (v: number) => void;
+  logoOpacity: number;
+  onLogoOpacityChange: (v: number) => void;
+  layoutReport: LayoutReport | null;
+  canvasSize: { width: number; height: number };
+  exportSize: ExportSizeInfo;
   onExport: (format: 'png' | 'jpg') => void;
   exportingFormat: 'png' | 'jpg' | null;
   onOpenFullscreen: () => void;
@@ -93,7 +117,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAutoFitChange,
   manualFontScale,
   onManualFontScaleChange,
-  isOverflowing,
+  elastic,
+  onElasticChange,
+  splitLongSections,
+  onSplitLongSectionsChange,
+  customLogo,
+  onCustomLogoChange,
+  logoScale,
+  onLogoScaleChange,
+  logoOpacity,
+  onLogoOpacityChange,
+  layoutReport,
+  canvasSize,
+  exportSize,
   onExport,
   exportingFormat,
   onOpenFullscreen,
@@ -103,6 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [category, setCategory] = useState<TemplateCategory>('all');
   const [copiedField, setCopiedField] = useState<'style' | 'lyrics' | 'clean' | null>(null);
   const lyricsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeRatio = useMemo(
     () => ASPECT_RATIOS.find((r) => r.id === ratioId) ?? ASPECT_RATIOS[0],
@@ -187,6 +224,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onNotify(`✓ ดาวน์โหลดไฟล์ข้อความ ${file} แล้ว`);
   };
 
+  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify('กรุณาเลือกไฟล์รูปภาพ (PNG, JPG, WebP, SVG)');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      onNotify('ไฟล์โลโก้ใหญ่เกิน 4 MB กรุณาย่อขนาดก่อนอัปโหลด');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onCustomLogoChange(reader.result);
+        onNotify(`✓ อัปโหลดโลโก้ "${file.name}" แล้ว`);
+      }
+    };
+    reader.onerror = () => {
+      onNotify('ไม่สามารถอ่านไฟล์โลโก้ได้');
+    };
+    reader.readAsDataURL(file);
+  };
+
   return (
     <aside className="sidebar">
       {/* TOP STUDIO HEADER */}
@@ -219,18 +281,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* 1. ASPECT RATIO SELECTOR */}
         <div className="sb-group">
           <div className="sb-label-row">
-            <label className="sb-label">สัดส่วนเอกสาร (Aspect Ratio)</label>
+            <label className="sb-label">ทรงเอกสารตั้งต้น (ยืดอัตโนมัติ)</label>
             <span className="sb-hint-pill">
-              {activeRatio.exportWidth}×{activeRatio.exportHeight} px
+              {exportSize.width}×{exportSize.height} px
             </span>
           </div>
-          <div className="ratio-grid">
+          <div className="ratio-grid ratio-grid-2">
             {ASPECT_RATIOS.map((r) => {
               const isActive = r.id === ratioId;
-              const boxW =
-                r.id === '16:9' ? 26 : r.id === '5:4' ? 22 : r.id === '4:5' ? 16 : 12;
-              const boxH =
-                r.id === '16:9' ? 15 : r.id === '5:4' ? 18 : r.id === '4:5' ? 20 : 21;
+              const boxW = r.orientation === 'landscape' ? 24 : 16;
+              const boxH = r.orientation === 'landscape' ? 18 : 22;
               return (
                 <button
                   key={r.id}
@@ -244,6 +304,114 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* 1.5 BRAND LOGO UPLOAD, SIZE & OPACITY */}
+        <div className="sb-group">
+          <div className="sb-label-row">
+            <label className="sb-label">โลโก้ซ้ายบน (Logo)</label>
+            <span className="sb-hint-pill">
+              {customLogo ? 'โลโก้กำหนดเอง' : 'โลโก้เริ่มต้น'}
+            </span>
+          </div>
+          <div className="logo-ctrl-card">
+            <div className="logo-ctrl-top">
+              <div className="logo-thumb-box" title="ตัวอย่างโลโก้">
+                <img
+                  src={customLogo || logoMixImage}
+                  alt="Logo preview"
+                  style={{ opacity: logoOpacity / 100 }}
+                />
+              </div>
+              <div className="logo-upload-actions">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  onChange={handleLogoFileChange}
+                  hidden
+                />
+                <button
+                  type="button"
+                  className="sb-mini-btn logo-upload-btn"
+                  onClick={() => logoInputRef.current?.click()}
+                >
+                  <ImagePlus size={13} />
+                  <span>อัปโหลดโลโก้ใหม่</span>
+                </button>
+                {customLogo && (
+                  <button
+                    type="button"
+                    className="sb-mini-btn logo-reset-btn"
+                    onClick={() => {
+                      onCustomLogoChange(null);
+                      onNotify('คืนค่าโลโก้เริ่มต้นแล้ว');
+                    }}
+                    title="กลับไปใช้โลโก้เริ่มต้น"
+                  >
+                    <Trash2 size={12} />
+                    <span>ใช้โลโก้เดิม</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="logo-steppers-grid">
+              <div className="logo-stepper-row">
+                <span className="logo-stepper-label">ขนาด</span>
+                <div className="stepper-ctrl">
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    disabled={logoScale <= 40}
+                    onClick={() => onLogoScaleChange(logoScale - 10)}
+                    aria-label="ลดขนาดโลโก้"
+                    title="ลดขนาด -10%"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <span className="stepper-val">{logoScale}%</span>
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    disabled={logoScale >= 220}
+                    onClick={() => onLogoScaleChange(logoScale + 10)}
+                    aria-label="เพิ่มขนาดโลโก้"
+                    title="เพิ่มขนาด +10%"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="logo-stepper-row">
+                <span className="logo-stepper-label">โปร่งใส</span>
+                <div className="stepper-ctrl">
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    disabled={logoOpacity <= 10}
+                    onClick={() => onLogoOpacityChange(logoOpacity - 5)}
+                    aria-label="ลดความทึบโลโก้"
+                    title="ลดความทึบ -5%"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <span className="stepper-val">{logoOpacity}%</span>
+                  <button
+                    type="button"
+                    className="stepper-btn"
+                    disabled={logoOpacity >= 100}
+                    onClick={() => onLogoOpacityChange(logoOpacity + 5)}
+                    aria-label="เพิ่มความทึบโลโก้"
+                    title="เพิ่มความทึบ +5%"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -505,15 +673,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           <div className="layout-controls">
-            <div className="sb-segment">
-              {(['auto', 1, 2, 3] as ColumnMode[]).map((m) => (
+            <div className="sb-segment sb-segment-cols">
+              {(['auto', 1, 2, 3, 4] as ColumnMode[]).map((m) => (
                 <button
                   key={String(m)}
                   type="button"
                   className={columnMode === m ? 'active' : ''}
                   onClick={() => onColumnModeChange(m)}
+                  title={m === 'auto' ? 'จัดคอลัมน์อัตโนมัติ (สูงสุด 6 คอลัมน์)' : `${m} คอลัมน์`}
                 >
-                  {m === 'auto' ? 'Auto' : `${m} คอลัมน์`}
+                  {m === 'auto' ? 'Auto' : `${m} คอล.`}
                 </button>
               ))}
             </div>
@@ -556,15 +725,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </label>
             </div>
 
-            <div className="scale-row">
+            <div className="sb-checks-stack">
               <label className="autofit-check">
                 <input
                   type="checkbox"
-                  checked={autoFit}
-                  onChange={(e) => onAutoFitChange(e.target.checked)}
+                  checked={elastic}
+                  onChange={(e) => onElasticChange(e.target.checked)}
                 />
-                <span>Auto-Fit พอดีกรอบ</span>
+                <span>ยืดผืนผ้าใบตามเนื้อเพลง (ไม่ตัดทิ้ง)</span>
               </label>
+
+              {elastic && (
+                <label className="autofit-check">
+                  <input
+                    type="checkbox"
+                    checked={splitLongSections}
+                    onChange={(e) => onSplitLongSectionsChange(e.target.checked)}
+                  />
+                  <span>แบ่งท่อนยาวข้ามคอลัมน์อัตโนมัติ</span>
+                </label>
+              )}
+            </div>
+
+            <div className="scale-row">
+              {!elastic ? (
+                <label className="autofit-check">
+                  <input
+                    type="checkbox"
+                    checked={autoFit}
+                    onChange={(e) => onAutoFitChange(e.target.checked)}
+                  />
+                  <span>Auto-Fit พอดีกรอบ</span>
+                </label>
+              ) : (
+                <span className="sb-micro-label">ขนาดตัวอักษรเนื้อเพลง:</span>
+              )}
 
               <div className="slider-wrap">
                 <input
@@ -583,10 +778,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
 
-            {isOverflowing && (
+            {layoutReport && elastic && (
+              <div className="sb-layout-info">
+                <span>
+                  {canvasSize.width}×{canvasSize.height} px · {layoutReport.cols} คอลัมน์
+                  {layoutReport.splitSections > 0
+                    ? ` · แบ่ง ${layoutReport.splitSections} ท่อนยาว`
+                    : ''}
+                </span>
+              </div>
+            )}
+
+            {layoutReport?.overflowing && (
               <div className="sb-overflow-warn" role="alert">
                 <AlertTriangle size={14} />
-                <span>เนื้อเพลงยาวเกินกรอบ ลองเพิ่มคอลัมน์หรือเปลี่ยนสัดส่วน 9:16 / 16:9</span>
+                <span>
+                  เนื้อเพลงล้นกรอบ {layoutReport.hiddenLines} บรรทัด — แนะนำเปิด &ldquo;ยืดผืนผ้าใบตามเนื้อเพลง&rdquo;
+                </span>
               </div>
             )}
           </div>
@@ -635,7 +843,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="export-meta-line">
-          ส่งออกความละเอียดสูง {activeRatio.exportWidth}×{activeRatio.exportHeight} px · คมชัดไม่ตัดสระไทย
+          ส่งออกจริง {exportSize.width}×{exportSize.height} px
+          {exportSize.scale < exportSize.preferred ? ` (สเกล ${exportSize.scale}×)` : ''} · คมชัดไม่ตัดสระไทย
         </div>
       </div>
     </aside>

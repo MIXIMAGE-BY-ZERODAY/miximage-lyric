@@ -280,6 +280,10 @@ body,
   gap: 7px;
 }
 
+.ratio-grid-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .ratio-btn {
   display: flex;
   flex-direction: column;
@@ -757,14 +761,13 @@ body,
   flex: 1;
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 24px;
 }
 
 .poster-scale-box {
   position: relative;
   flex-shrink: 0;
+  margin: auto;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
   border-radius: 4px;
 }
@@ -820,14 +823,18 @@ body,
 }
 
 .poster-brand-logo {
-  height: 54px;
+  --p-logo-base-h: 54px;
+  height: calc(var(--p-logo-base-h) * var(--logo-scale, 1));
   width: auto;
+  max-width: 100%;
   display: block;
   object-fit: contain;
+  opacity: var(--logo-opacity, 1);
+  transition: opacity 0.12s ease;
 }
 
-.ratio-16x9 .poster-brand-logo {
-  height: 46px;
+.ratio-landscape .poster-brand-logo {
+  --p-logo-base-h: 48px;
 }
 
 .theme-dark .poster-brand-logo {
@@ -858,7 +865,7 @@ body,
   word-break: break-word;
 }
 
-.ratio-16x9 .poster-title {
+.ratio-landscape .poster-title {
   margin: 2px 0 8px;
 }
 
@@ -959,12 +966,20 @@ body,
   flex-direction: column;
 }
 
+.mode-elastic .poster-board-wrap {
+  overflow: visible;
+}
+
 .poster-board {
   display: grid;
   gap: calc(16px * var(--fit-scale, 1));
   align-items: start;
   width: 100%;
   margin: auto 0;
+}
+
+.mode-elastic .poster-board {
+  margin: 0;
 }
 
 .poster-col {
@@ -985,6 +1000,8 @@ body,
   text-align: center;
   gap: calc(8px * var(--fit-scale, 1));
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .poster-section.is-final {
@@ -1037,7 +1054,9 @@ body,
   color: var(--p-text);
   font-weight: 400;
   word-break: break-word;
+  overflow-wrap: anywhere;
   padding: 0.5px 0;
+  max-width: 100%;
 }
 
 .lyric-a1 {
@@ -1500,8 +1519,6 @@ body,
 .fs-stage {
   flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: auto;
   padding: 24px;
 }
@@ -1738,7 +1755,7 @@ body,
   gap: 16px;
   padding: 12px 16px 8px;
 }
-.term-main .poster-brand-logo { height: 42px; }
+.term-main .poster-brand-logo { --p-logo-base-h: 42px; }
 .term-title-block { flex: 1; text-align: right; min-width: 0; }
 .term-eyebrow {
   display: block;
@@ -1853,7 +1870,7 @@ body,
   justify-content: center;
   margin-bottom: 4px;
 }
-.liner-brand-center .poster-brand-logo { height: 40px; }
+.liner-brand-center .poster-brand-logo { --p-logo-base-h: 40px; }
 .liner-double-rule {
   height: 5px;
   border-top: 2px solid var(--p-a1);
@@ -1943,7 +1960,7 @@ body,
   border: 1px solid var(--p-card-border);
   margin-bottom: 12px;
 }
-.tape-pill-bar .poster-brand-logo { height: 34px; }
+.tape-pill-bar .poster-brand-logo { --p-logo-base-h: 34px; }
 .tape-side {
   display: inline-flex;
   align-items: center;
@@ -2108,4 +2125,211 @@ body,
       #eab308 18px,
       #eab308 36px
     ) top / 100% 10px no-repeat;
+}
+
+/* ==========================================================================
+   v2.6 — CUSTOM LOGO CONTROLS, ELASTIC BIDIRECTIONAL CANVAS & CONTINUATIONS
+   ========================================================================== */
+
+/* Custom Logo Control Card */
+.logo-ctrl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.logo-ctrl-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo-thumb-box {
+  width: 78px;
+  height: 44px;
+  border-radius: 7px;
+  border: 1px solid var(--ui-border-strong);
+  background:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.06) 75%),
+    #0e131e;
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.logo-thumb-box img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.logo-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.logo-upload-btn {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #e0f2fe;
+  border-color: rgba(0, 229, 255, 0.35);
+  background: rgba(0, 229, 255, 0.08);
+}
+
+.logo-upload-btn:hover {
+  background: rgba(0, 229, 255, 0.16);
+  border-color: rgba(0, 229, 255, 0.55);
+}
+
+.logo-reset-btn {
+  padding: 6px 9px;
+  font-size: 11.5px;
+  color: #fca5a5;
+  border-color: rgba(255, 51, 75, 0.3);
+}
+
+.logo-reset-btn:hover {
+  background: rgba(255, 51, 75, 0.14);
+  border-color: rgba(255, 51, 75, 0.55);
+}
+
+.logo-steppers-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.logo-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(7, 10, 18, 0.55);
+  border: 1px solid var(--ui-border);
+}
+
+.logo-stepper-label {
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.stepper-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-surface-2);
+  color: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.12s ease;
+}
+
+.stepper-btn:hover:not(:disabled) {
+  border-color: var(--ui-cyan);
+  color: var(--ui-cyan);
+  background: rgba(0, 229, 255, 0.12);
+}
+
+.stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.stepper-val {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11.5px;
+  color: #f8fafc;
+  min-width: 36px;
+  text-align: center;
+}
+
+/* Column segment & elastic info */
+.sb-segment-cols {
+  display: flex;
+  width: 100%;
+}
+
+.sb-segment-cols button {
+  flex: 1;
+  padding: 5px 4px;
+  white-space: nowrap;
+}
+
+.sb-checks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sb-layout-info {
+  font-family: 'Share Tech Mono', 'Noto Sans Thai', monospace;
+  font-size: 11px;
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+
+/* Split-section continuation badge */
+.poster-sec-cont {
+  opacity: 0.85;
+  font-size: 0.9em;
+  letter-spacing: 0.04em;
+}
+
+.poster-section.is-cont {
+  border-top-style: dashed;
+}
+
+/* Extra horizontal overflow protection */
+.poster-sec-note,
+.poster-suno-prompt-text,
+.poster-chip,
+.lyric-dir {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.poster-suno-bar {
+  max-width: 100%;
+}
+
+/* Clean divider line without center glyph */
+.poster-divider {
+  gap: 0;
+}
+
+.poster-divider-line {
+  width: 100%;
 }

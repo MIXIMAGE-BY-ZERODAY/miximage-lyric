@@ -8,6 +8,40 @@ export interface ExportResult {
   width: number;
   height: number;
   sizeMB: string;
+  /** Multiplier actually used (lowered automatically for very long sheets) */
+  scale: number;
+}
+
+/** Largest image the browser canvas can rasterise reliably; iOS is far more limited. */
+function canvasLimits(): { maxSide: number; maxPixels: number } {
+  const ua = navigator.userAgent;
+  const isIOS =
+    /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  return isIOS ? { maxSide: 8192, maxPixels: 14e6 } : { maxSide: 16000, maxPixels: 48e6 };
+}
+
+/** Preferred export multiplier, lowered just enough to stay inside the canvas limits. */
+export function computeExportScale(cssW: number, cssH: number, preferred: number): number {
+  if (cssW <= 0 || cssH <= 0) return preferred;
+  const { maxSide, maxPixels } = canvasLimits();
+  const capped = Math.min(
+    preferred,
+    maxSide / cssW,
+    maxSide / cssH,
+    Math.sqrt(maxPixels / (cssW * cssH)),
+  );
+  return Math.max(1, Math.floor(capped * 100) / 100);
+}
+
+/** Layout size of the sheet in whole CSS px (independent of the preview's scale transform). */
+export function measureSheet(node: HTMLElement): { width: number; height: number } {
+  const rect = node.getBoundingClientRect();
+  const k = node.offsetWidth > 0 ? rect.width / node.offsetWidth : 1;
+  const inv = k > 0 ? 1 / k : 1;
+  return {
+    width: Math.ceil(rect.width * inv - 0.01),
+    height: Math.ceil(rect.height * inv - 0.01),
+  };
 }
 
 function sanitizeFileName(title: string): string {
@@ -124,11 +158,17 @@ export async function exportPosterImage(
   }
   await waitForImagesReady(node);
 
+  // Export the sheet at its real size, however long it has stretched
+  const css = measureSheet(node);
+  const scale = computeExportScale(css.width, css.height, ratio.exportScale);
+  const outWidth = Math.round(css.width * scale);
+  const outHeight = Math.round(css.height * scale);
+
   const options = {
-    width: ratio.width,
-    height: ratio.height,
-    canvasWidth: ratio.exportWidth,
-    canvasHeight: ratio.exportHeight,
+    width: css.width,
+    height: css.height,
+    canvasWidth: outWidth,
+    canvasHeight: outHeight,
     pixelRatio: 1,
     backgroundColor: template.colors.bg,
     quality: format === 'jpg' ? 0.94 : 1,
@@ -144,8 +184,8 @@ export async function exportPosterImage(
   try {
     await toPng(node, {
       ...options,
-      canvasWidth: Math.round(ratio.width * 0.5),
-      canvasHeight: Math.round(ratio.height * 0.5),
+      canvasWidth: Math.round(css.width * 0.5),
+      canvasHeight: Math.round(css.height * 0.5),
     });
   } catch {
     // Proceed to main render pass
@@ -159,7 +199,7 @@ export async function exportPosterImage(
   const blob = dataUrlToBlob(dataUrl);
   const ratioSlug = ratio.id.replace(':', 'x');
   const safeTitle = sanitizeFileName(songTitle);
-  const filename = `${safeTitle}_${ratioSlug}_${template.id}.${format}`;
+  const filename = `${safeTitle}_${ratioSlug}_${template.id}_${outWidth}x${outHeight}.${format}`;
 
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -173,8 +213,9 @@ export async function exportPosterImage(
   const sizeMB = (blob.size / (1024 * 1024)).toFixed(2);
   return {
     filename,
-    width: ratio.exportWidth,
-    height: ratio.exportHeight,
+    width: outWidth,
+    height: outHeight,
     sizeMB,
+    scale,
   };
 }

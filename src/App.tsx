@@ -4,6 +4,7 @@ import { FullscreenModal } from './components/FullscreenModal';
 import {
   AlignMode,
   ColumnMode,
+  LayoutReport,
   PosterCanvas,
   StyleDisplayMode,
 } from './components/PosterCanvas';
@@ -16,7 +17,7 @@ import {
   getTodayDateString,
 } from './data/sunoPresets';
 import { TEMPLATE_MAP, TEMPLATES } from './data/templates';
-import { exportPosterImage } from './utils/exporter';
+import { computeExportScale, exportPosterImage } from './utils/exporter';
 
 const STORAGE_KEY = 'mix_nattanont_lyric_studio_v2';
 
@@ -33,15 +34,33 @@ interface SavedState {
   showLineNumbers: boolean;
   autoFit: boolean;
   manualFontScale: number;
+  /** Missing in saves from older versions → default true */
+  elastic?: boolean;
+  splitLongSections?: boolean;
+  customLogo?: string | null;
+  logoScale?: number;
+  logoOpacity?: number;
 }
 
-const VALID_COLUMNS: ColumnMode[] = ['auto', 1, 2, 3];
+const VALID_COLUMNS: ColumnMode[] = ['auto', 1, 2, 3, 4];
 const VALID_STYLE_MODES: StyleDisplayMode[] = ['chips', 'bar'];
 const VALID_ALIGN_MODES: AlignMode[] = ['auto', 'left', 'center'];
+
+type ZoomMode = 'fit' | 'all' | '75' | '100';
 
 function clampScale(val: unknown): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return 1;
   return Math.max(0.65, Math.min(1.25, val));
+}
+
+function clampLogoScale(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 100;
+  return Math.max(40, Math.min(220, Math.round(val / 5) * 5));
+}
+
+function clampLogoOpacity(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 100;
+  return Math.max(10, Math.min(100, Math.round(val / 5) * 5));
 }
 
 function loadSavedState(): SavedState {
@@ -50,7 +69,7 @@ function loadSavedState(): SavedState {
     docDate: getTodayDateString(),
     sunoStyle: DEFAULT_SUNO_STYLE,
     lyrics: DEFAULT_LYRICS,
-    ratioId: '4:5',
+    ratioId: '3:4',
     templateId: TEMPLATES[0].id,
     columnMode: 'auto',
     styleDisplayMode: 'chips',
@@ -58,6 +77,11 @@ function loadSavedState(): SavedState {
     showLineNumbers: false,
     autoFit: true,
     manualFontScale: 1,
+    elastic: true,
+    splitLongSections: true,
+    customLogo: null,
+    logoScale: 100,
+    logoOpacity: 100,
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -96,6 +120,15 @@ function loadSavedState(): SavedState {
           : defaults.showLineNumbers,
       autoFit: typeof parsed.autoFit === 'boolean' ? parsed.autoFit : defaults.autoFit,
       manualFontScale: clampScale(parsed.manualFontScale),
+      elastic: typeof parsed.elastic === 'boolean' ? parsed.elastic : true,
+      splitLongSections:
+        typeof parsed.splitLongSections === 'boolean' ? parsed.splitLongSections : true,
+      customLogo:
+        typeof parsed.customLogo === 'string' && parsed.customLogo.startsWith('data:image/')
+          ? parsed.customLogo
+          : null,
+      logoScale: clampLogoScale(parsed.logoScale),
+      logoOpacity: clampLogoOpacity(parsed.logoOpacity),
     };
   } catch {
     return defaults;
@@ -119,10 +152,22 @@ export const App: React.FC = () => {
   const [showLineNumbers, setShowLineNumbers] = useState(initial.showLineNumbers);
   const [autoFit, setAutoFit] = useState(initial.autoFit);
   const [manualFontScale, setManualFontScale] = useState(initial.manualFontScale);
-  const [isOverflowing, setIsOverflowing] = useState(false);
+  const [elastic, setElastic] = useState(initial.elastic ?? true);
+  const [splitLongSections, setSplitLongSections] = useState(
+    initial.splitLongSections ?? true,
+  );
+  const [customLogo, setCustomLogo] = useState<string | null>(initial.customLogo ?? null);
+  const [logoScale, setLogoScale] = useState<number>(initial.logoScale ?? 100);
+  const [logoOpacity, setLogoOpacity] = useState<number>(initial.logoOpacity ?? 100);
+  const [layoutReport, setLayoutReport] = useState<LayoutReport | null>(null);
+  // Real sheet size as reported by the canvas; reset to the base size on ratio change
+  const [sheetSize, setSheetSize] = useState(() => ({
+    w: RATIO_MAP[initial.ratioId].width,
+    h: RATIO_MAP[initial.ratioId].height,
+  }));
 
-  const [zoomMode, setZoomMode] = useState<'fit' | '75' | '100'>('fit');
-  const [fitScale, setFitScale] = useState(0.55);
+  const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
+  const [view, setView] = useState({ fitAll: 0.55, fitWide: 0.55, fitTall: 0.55 });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'png' | 'jpg' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -133,6 +178,32 @@ export const App: React.FC = () => {
 
   const ratio = RATIO_MAP[ratioId];
   const template = TEMPLATE_MAP[templateId] ?? TEMPLATES[0];
+
+  const canvasW = sheetSize.w;
+  const canvasH = sheetSize.h;
+  const exportScale = useMemo(
+    () => computeExportScale(canvasW, canvasH, ratio.exportScale),
+    [canvasW, canvasH, ratio.exportScale],
+  );
+  const exportSize = useMemo(
+    () => ({
+      width: Math.round(canvasW * exportScale),
+      height: Math.round(canvasH * exportScale),
+      scale: exportScale,
+      preferred: ratio.exportScale,
+    }),
+    [canvasW, canvasH, exportScale, ratio.exportScale],
+  );
+
+  const handleSizeChange = useCallback((w: number, h: number) => {
+    setSheetSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+  }, []);
+
+  const handleRatioChange = useCallback((id: RatioId) => {
+    setRatioId(id);
+    const next = RATIO_MAP[id];
+    setSheetSize({ w: next.width, h: next.height });
+  }, []);
 
   const handleTemplateChange = useCallback((id: string) => {
     setTemplateId(id);
@@ -175,11 +246,24 @@ export const App: React.FC = () => {
       showLineNumbers,
       autoFit,
       manualFontScale,
+      elastic,
+      splitLongSections,
+      customLogo,
+      logoScale,
+      logoOpacity,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // Ignore storage quota errors
+      // If a large custom logo exceeds quota, still persist everything else without it
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({ ...payload, customLogo: null }),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
     }
   }, [
     songTitle,
@@ -194,31 +278,59 @@ export const App: React.FC = () => {
     showLineNumbers,
     autoFit,
     manualFontScale,
+    elastic,
+    splitLongSections,
+    customLogo,
+    logoScale,
+    logoOpacity,
   ]);
 
-  // Fit preview smoothly inside right workspace pane
+  // Fit preview inside the right workspace pane, in three flavours:
+  // whole sheet, width-fills (scroll down long sheets), height-fills (scroll wide sheets)
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const compute = () => {
       const padX = 52;
       const padY = 52;
-      const sx = (el.clientWidth - padX) / ratio.width;
-      const sy = (el.clientHeight - padY) / ratio.height;
-      setFitScale(Math.max(0.2, Math.min(0.95, sx, sy)));
+      const clamp = (v: number) => Math.max(0.05, Math.min(0.95, v));
+      const sx = clamp((el.clientWidth - padX) / canvasW);
+      const sy = clamp((el.clientHeight - padY) / canvasH);
+      setView({ fitAll: Math.min(sx, sy), fitWide: sx, fitTall: sy });
     };
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ratio.width, ratio.height]);
+  }, [canvasW, canvasH]);
 
-  const previewScale = zoomMode === 'fit' ? fitScale : zoomMode === '75' ? 0.75 : 1;
+  // "Fit" keeps the whole sheet on screen only while it stays readable;
+  // longer/wider sheets scroll in read mode instead of shrinking to a thumbnail.
+  const READABLE_MIN = 0.5;
+  const fitKind: 'all' | 'wide' | 'tall' =
+    view.fitAll >= READABLE_MIN ? 'all' : view.fitWide >= view.fitTall ? 'wide' : 'tall';
+  const fitScale =
+    fitKind === 'all' ? view.fitAll : fitKind === 'wide' ? view.fitWide : view.fitTall;
+  const previewScale =
+    zoomMode === 'fit'
+      ? fitScale
+      : zoomMode === 'all'
+        ? view.fitAll
+        : zoomMode === '75'
+          ? 0.75
+          : 1;
 
   const handleExport = useCallback(
     async (format: 'png' | 'jpg') => {
       const node = posterRef.current;
       if (!node || exportingFormat) return;
+      // Locked frame only: never ship a silently truncated lyric sheet without saying so
+      if (layoutReport?.overflowing) {
+        const ok = window.confirm(
+          `เนื้อเพลงล้นกรอบ ${layoutReport.hiddenLines} บรรทัด — ไฟล์ที่ส่งออกจะไม่มีบรรทัดเหล่านี้\n\nกด "ตกลง" เพื่อส่งออกตามนี้ หรือ "ยกเลิก" แล้วเปิด "ยืดผืนผ้าใบตามเนื้อเพลง" เพื่อให้ครบทุกบรรทัด`,
+        );
+        if (!ok) return;
+      }
       setExportingFormat(format);
       try {
         const res = await exportPosterImage(
@@ -228,8 +340,10 @@ export const App: React.FC = () => {
           ratio,
           template,
         );
+        const scaled =
+          res.scale < ratio.exportScale ? ` · สเกล ${res.scale}× (ภาพยาวมาก)` : '';
         notify(
-          `✓ ส่งออก ${format.toUpperCase()} (${ratio.label}) สำเร็จ! ${res.width}×${res.height}px · ${res.sizeMB} MB`,
+          `✓ ส่งออก ${format.toUpperCase()} ${res.width}×${res.height}px (${ratio.label}) สำเร็จ! ${res.sizeMB} MB${scaled}`,
         );
       } catch (err) {
         console.error(err);
@@ -238,7 +352,7 @@ export const App: React.FC = () => {
         setExportingFormat(null);
       }
     },
-    [exportingFormat, notify, ratio, songTitle, template],
+    [exportingFormat, layoutReport, notify, ratio, songTitle, template],
   );
 
   const handleResetDefault = useCallback(() => {
@@ -246,7 +360,7 @@ export const App: React.FC = () => {
     setDocDate(getTodayDateString());
     setSunoStyle(DEFAULT_SUNO_STYLE);
     setLyrics(DEFAULT_LYRICS);
-    setRatioId('4:5');
+    setRatioId('3:4');
     setTemplateId(TEMPLATES[0].id);
     setColumnMode('auto');
     setStyleDisplayMode('chips');
@@ -254,8 +368,33 @@ export const App: React.FC = () => {
     setShowLineNumbers(false);
     setAutoFit(true);
     setManualFontScale(1);
+    setElastic(true);
+    setSplitLongSections(true);
+    setCustomLogo(null);
+    setLogoScale(100);
+    setLogoOpacity(100);
     notify('รีเซ็ตกลับเป็นค่าเริ่มต้นแล้ว');
   }, [notify]);
+
+  const canvasProps = {
+    songTitle,
+    docDate,
+    sunoStyle,
+    lyrics,
+    template,
+    ratio,
+    columnMode,
+    styleDisplayMode,
+    alignMode,
+    showLineNumbers,
+    autoFit,
+    manualFontScale,
+    elastic,
+    splitLongSections,
+    customLogo,
+    logoScale,
+    logoOpacity,
+  };
 
   return (
     <div className="studio-app">
@@ -269,7 +408,7 @@ export const App: React.FC = () => {
         lyrics={lyrics}
         onLyricsChange={setLyrics}
         ratioId={ratioId}
-        onRatioChange={setRatioId}
+        onRatioChange={handleRatioChange}
         templateId={templateId}
         onTemplateChange={handleTemplateChange}
         columnMode={columnMode}
@@ -284,7 +423,19 @@ export const App: React.FC = () => {
         onAutoFitChange={setAutoFit}
         manualFontScale={manualFontScale}
         onManualFontScaleChange={setManualFontScale}
-        isOverflowing={isOverflowing}
+        elastic={elastic}
+        onElasticChange={setElastic}
+        splitLongSections={splitLongSections}
+        onSplitLongSectionsChange={setSplitLongSections}
+        customLogo={customLogo}
+        onCustomLogoChange={setCustomLogo}
+        logoScale={logoScale}
+        onLogoScaleChange={(v) => setLogoScale(clampLogoScale(v))}
+        logoOpacity={logoOpacity}
+        onLogoOpacityChange={(v) => setLogoOpacity(clampLogoOpacity(v))}
+        layoutReport={layoutReport}
+        canvasSize={{ width: canvasW, height: canvasH }}
+        exportSize={exportSize}
         onExport={handleExport}
         exportingFormat={exportingFormat}
         onOpenFullscreen={() => setIsFullscreen(true)}
@@ -301,7 +452,7 @@ export const App: React.FC = () => {
               #{template.number} {template.name} · {template.layoutLabel}
             </span>
             <span className="meta-dims">
-              {ratio.exportWidth} × {ratio.exportHeight} px
+              {canvasW} × {canvasH} px · export {exportSize.width} × {exportSize.height} px
             </span>
           </div>
 
@@ -311,9 +462,27 @@ export const App: React.FC = () => {
               type="button"
               className={zoomMode === 'fit' ? 'active' : ''}
               onClick={() => setZoomMode('fit')}
+              title={
+                fitKind === 'all'
+                  ? 'แสดงทั้งภาพพอดีหน้าจอ'
+                  : fitKind === 'wide'
+                    ? 'ภาพยาวมาก — กว้างเต็มหน้าจอ เลื่อนดูตามยาวได้'
+                    : 'ภาพกว้างมาก — สูงเต็มหน้าจอ เลื่อนดูด้านข้างได้'
+              }
             >
-              Fit ({Math.round(fitScale * 100)}%)
+              {fitKind === 'all' ? 'Fit' : fitKind === 'wide' ? 'Fit กว้าง' : 'Fit สูง'} (
+              {Math.round(fitScale * 100)}%)
             </button>
+            {fitKind !== 'all' && (
+              <button
+                type="button"
+                className={zoomMode === 'all' ? 'active' : ''}
+                onClick={() => setZoomMode('all')}
+                title="ย่อให้เห็นทั้งภาพในหน้าจอเดียว"
+              >
+                ทั้งภาพ ({Math.round(view.fitAll * 100)}%)
+              </button>
+            )}
             <button
               type="button"
               className={zoomMode === '75' ? 'active' : ''}
@@ -343,8 +512,8 @@ export const App: React.FC = () => {
           <div
             className="poster-scale-box"
             style={{
-              width: ratio.width * previewScale,
-              height: ratio.height * previewScale,
+              width: canvasW * previewScale,
+              height: canvasH * previewScale,
             }}
           >
             <div
@@ -352,25 +521,15 @@ export const App: React.FC = () => {
               style={{
                 transform: `scale(${previewScale})`,
                 transformOrigin: 'top left',
-                width: ratio.width,
-                height: ratio.height,
+                width: canvasW,
+                height: canvasH,
               }}
             >
               <PosterCanvas
                 posterRef={posterRef}
-                songTitle={songTitle}
-                docDate={docDate}
-                sunoStyle={sunoStyle}
-                lyrics={lyrics}
-                template={template}
-                ratio={ratio}
-                columnMode={columnMode}
-                styleDisplayMode={styleDisplayMode}
-                alignMode={alignMode}
-                showLineNumbers={showLineNumbers}
-                autoFit={autoFit}
-                manualFontScale={manualFontScale}
-                onOverflowChange={setIsOverflowing}
+                onSizeChange={handleSizeChange}
+                onLayoutChange={setLayoutReport}
+                {...canvasProps}
               />
             </div>
           </div>
@@ -380,20 +539,10 @@ export const App: React.FC = () => {
       <FullscreenModal
         isOpen={isFullscreen}
         onClose={() => setIsFullscreen(false)}
-        songTitle={songTitle}
-        docDate={docDate}
-        sunoStyle={sunoStyle}
-        lyrics={lyrics}
-        template={template}
-        ratio={ratio}
-        columnMode={columnMode}
-        styleDisplayMode={styleDisplayMode}
-        alignMode={alignMode}
-        showLineNumbers={showLineNumbers}
-        autoFit={autoFit}
-        manualFontScale={manualFontScale}
+        canvasSize={{ width: canvasW, height: canvasH }}
         onExport={handleExport}
         exportingFormat={exportingFormat}
+        {...canvasProps}
       />
 
       {toast && <div className="studio-toast">{toast}</div>}
