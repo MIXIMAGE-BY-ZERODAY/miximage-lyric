@@ -825,7 +825,6 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
             </span>
           </div>
           <div className="hud-title-row">
-            <span className="hud-index">01</span>
             {titleEl}
           </div>
           {renderSunoStyle()}
